@@ -679,3 +679,9 @@ Next: Ghidra (download ~400MB + Java required) for the FURY.EXE loader/decompres
 
 ## 98. VERSION NUMBER (requested by the user) ✔
 - The only place: `native/src/version.hpp` (`FURY_VERSION "1.0.0"`, `FURY_VERSION_CODE`). It appears in the launcher title ("fury of the furries v1.0.0"), in the window title (during play too: "Fury v1.0.0 - palya ...") and in the Android APK versionName / versionCode (build_apk_manual.sh reads it from here). For a new release change it here, then build.bat + the android build_native.sh / build_apk_manual.sh.
+
+## 99. PUBLIC RELEASE (v1.0.0, GitHub) ✔
+- Repository: https://github.com/ewing002/fury-of-the-furries-native (public, source only, English). Release v1.0.0: `FuryOfTheFurries-1.0.0-windows.zip` (exe, SDL2.dll, libwinpthread-1.dll, README.txt, licenses) and `FuryOfTheFurries-1.0.0-nodata.apk`. No game data in either.
+- Android without data: `SetupActivity` (launcher activity) checks Android/data/org.furyport.fury/files, files/game and assets/fury; if none has the data it shows "Select game folder" (ACTION_OPEN_DOCUMENT_TREE, no permission), finds the folder with DAT up to two levels down, copies DAT DEC KMD PIC SND SPR + INTRO.DAT (names upper-cased) to files/game, then starts FuryActivity. `NODATA=1 sh build_apk_manual.sh` builds this APK; without NODATA the data is bundled (private build).
+- Windows without data: message box (no hard-coded fallback path any more). `fury_settings.ini` keeps `gamedir=` when saved.
+- Release folder (not in git): native/release.
