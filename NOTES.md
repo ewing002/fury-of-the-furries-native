@@ -1,681 +1,681 @@
-# Fury of the Furries - átírás (reverse engineering) jegyzetek
+# Fury of the Furries - port (reverse engineering) notes
 
-Forrás: D:\ai\visszaforditasok\Fury of the Furries (csak olvasni, nem módosítani)
+Source: D:\ai\visszaforditasok\Fury of the Furries (read only, do not modify)
 
-## Fájlformátumok (1. felmérés)
-- PIC/, SPR/, DEC/ *.LBM : szabványos IFF ILBM (FORM....ILBM, BMHD 320x200/700, CMAP) - Amiga eredet, könnyen dekódolható
-- SND/ *.IFF : szabványos AIFF (FORM....AIFF, COMM/INST) - 8 bites minták
-- PIC/ANI.LBM : nem FORM fejléc, egyedi (később megnézni)
-- KMD/ *.KMD : pályaadatok, egyedi, fejléc 2-3 bájt méret/paraméter + csempetábla (még ismeretlen)
-- DAT/DATA*.BIN : 188 db, "byt4" fejléc (mind), egyedi tömörítés/szkript - még ismeretlen
-- DAT/CDATA.BIN : 8373 bájt, ütközési/csempe-attribútum tábla (sejtés)
-- LANG.DAT : szövegek/betűtípus nyelvenként, ENG/FRA/DEU/ESP/ITA az DAT mappában
-- FURY.EXE : 16 bites valós módú MZ (580 KB), DOS/4GW nélkül
+## File formats (survey 1)
+- PIC/, SPR/, DEC/ *.LBM : standard IFF ILBM (FORM....ILBM, BMHD 320x200/700, CMAP) - Amiga origin, easy to decode
+- SND/ *.IFF : standard AIFF (FORM....AIFF, COMM/INST) - 8-bit samples
+- PIC/ANI.LBM : no FORM header, custom (look at later)
+- KMD/ *.KMD : level data, custom, header 2-3 bytes size/parameter + tile table (still unknown)
+- DAT/DATA*.BIN : 188 files, "byt4" header (all), custom compression/script - still unknown
+- DAT/CDATA.BIN : 8373 bytes, collision/tile-attribute table (guess)
+- LANG.DAT : texts/font per language, ENG/FRA/DEU/ESP/ITA in the DAT folder
+- FURY.EXE : 16-bit real-mode MZ (580 KB), no DOS/4GW
 
-## Eszközök
-- Python nincs telepítve (csak a Store-alias). Disassembler (Ghidra/ndisasm) nincs.
+## Tools
+- Python is not installed (only the Store alias). No disassembler (Ghidra/ndisasm).
 
-## Következő lépések
-1. Python + Pillow telepítése, ILBM->PNG és AIFF->WAV konverter
-2. KMD és DATA*.BIN formátum megfejtése (+ FURY.EXE disassembly Ghidrával)
-3. Új motor: C++/SDL2 vagy Rust, először csak pályamegjelenítés
+## Next steps
+1. Install Python + Pillow, ILBM->PNG and AIFF->WAV converter
+2. Decode the KMD and DATA*.BIN formats (+ FURY.EXE disassembly with Ghidra)
+3. New engine: C++/SDL2 or Rust, level rendering only at first
 
-## 2. felmérés eredménye
-- Python 3.12 + Pillow megvan: %LOCALAPPDATA%\Programs\Python\Python312\python.exe
-- tools/convert.py: ILBM->PNG, AIFF->WAV  (kimenet: extracted\PIC|SPR|DEC|SND), 106/108 fájl OK
-- SND/SAMPLE28.IFF valójában ILBM kép (extracted\SND\SAMPLE28_is_image.png)
-- PIC/ANI.LBM nyers 320x200 8 bites kép, paletta ismeretlen (ANI_raw.png csak tipp)
-- SPR*.LBM: sprite-lapok (320 széles), maszk-sprite-ok fehér alakkal, helyes dekódolás
-- KMD fejléc: [a][b][0x7f|0x78][c] + b-1 db bájt tábla (értékek <= a+1, valószínű decor/csempe-index), utána adat.
-  Méret nem egyszerű a*b függvénye -> a formátumot a FURY.EXE betöltő rutinjából kell kiolvasni.
-- DATA*.BIN: "byt4" + 16 bites mezők (méret/szélesség?), tömörítés ismeretlen.
-Következő: Ghidra (letöltés ~400MB + Java kell) a FURY.EXE betöltő/tömörítő rutinjaihoz.
+## 2. Survey results
+- Python 3.12 + Pillow available: %LOCALAPPDATA%\Programs\Python\Python312\python.exe
+- tools/convert.py: ILBM->PNG, AIFF->WAV  (output: extracted\PIC|SPR|DEC|SND), 106/108 files OK
+- SND/SAMPLE28.IFF is actually an ILBM image (extracted\SND\SAMPLE28_is_image.png)
+- PIC/ANI.LBM raw 320x200 8-bit image, palette unknown (ANI_raw.png is only a guess)
+- SPR*.LBM: sprite sheets (320 wide), mask sprites with white shapes, decoded correctly
+- KMD header: [a][b][0x7f|0x78][c] + b-1 byte table (values <= a+1, probably decor/tile index), then data.
+  The size is not a simple function of a*b -> the format has to be read from the FURY.EXE loader routine.
+- DATA*.BIN: "byt4" + 16-bit fields (size/width?), compression unknown.
+Next: Ghidra (download ~400MB + Java required) for the FURY.EXE loader/decompression routines.
 
 ## 3. Ghidra
-- Ghidra 12.2 + JDK 25 (Temurin) telepítve; Ghidra: tools\ghidra-dl\ghidra_12.2_PUBLIC
-- FIGYELEM: a Claude app AppData-t virtualizál -> Ghidra OSGi hibát ad. Megoldás: JAVA_TOOL_OPTIONS -Dapplication.settingsdir/cachedir (D:\ai\workdir\ghidra-settings, ghidra-cache), lásd tools\ghidra_import.bat
-- ghidra-project\ : FURY.EXE importálva+elemezve. tools\ghidra_export.bat -> decomp\fury_decomp.c (373 függvény) és fury_asm.txt
-- Következő: betöltő/tömörítő rutinok keresése ("byt4", .KMD/.BIN fájlnyitás stringek, INT 21h ah=3Dh)
-
-## 4. DAT/DATA*.BIN formátum (MEGFEJTVE a FURY.EXE 1000:1d4c.. rutinjából, fury_decomp.c ~2740-3100)
-- A fájlnév futásidőben épül: "dat\" + szám + ".bin" (NN = pálya/szoba száma).
-- 4 bájtos tag: "byt4"(172 db) / "byte"(3) / "byt3"(3) / "byt1"(3) / "comp"(0 itt, 16 bites elemű változat). Az egyes tagek a kibontás után eltérő inicializálást végeznek (byt4: entitás-slot táblák nullázása, 10x10x0x9e méretű rekordok).
-- Tömörítés (tools\unrle.py): 16 bites LE számláló n: 0 = vége; n>32000 -> (n-32000)x ismétlés a következő bájtból; különben n literál bájt.
-- MIND a 188 fájl hibátlanul kibomlik (a fájl pontosan a 0 számlálónál ér véget). byt4 kibontva szinte mindig 25518 bájt (fix méretű rekord).
-- Kibontott fejléc (hipotézis, adatból): u16 szélesség, u16 magasság (pl. 78x13, 46x21, 20x13), majd szélesség*magasság db 2 bájtos cella (csempe-id + attribútum). A maradék (~23 KB) entitás/ellenség/objektum-adat - még ismeretlen.
-- Kimenet: extracted\DAT\DATAnn.raw
-- Következő: tileset (DEC*.LBM csempeméret) és a cellák jelentésének tisztázása; KMD betöltő keresése (0x3c create/0x3d open a 1000:1d4c, 1000:2f35 környékén).
-
-## 5. Pálya kirajzolás (MEGERŐSÍTVE)
-- DATAnn.raw: u16 w, u16 h, majd w*h cella SOR-FOLYTONOSAN (row-major), cella = 2 bájt (col,row) a DECORxx.png lapon, 16x16 csempék (lap 320x400 = 20x25 csempe). (0,0) = üres.
-- tools\render.py <DATA szám> <DECOR szám> -> extracted\level_NN_decMM_r.png ; DATA01 + DECOR01 = felismerhető sivatagi/kő pálya (78x13 csempe).
-- Még ismeretlen: melyik DATA melyik DECOR lapot használja, háttér (égbolt), a maradék ~23 KB (entitások), CDATA.BIN (ütközés), KMD jelentése (hang/zene? 22 db, "KMD" = zenemodul?), animált csempék.
-
-## 6. További felismerések
-- KMD = zenemodul (a FURY.EXE-ben "kmd\*.kmd" lista: desert, forest(foret), village, montagne, chateau, machine, intro2, fin...). Nem pályaadat!
-- DAT\MESSAGES.ENG/FRA/DEU/ESP/ITA/FRE = szövegfájlok ("TINIES II" - a játék munkacíme), sima szöveg.
-- CDATA.BIN (8373 B), FDATA.BIN (600 B), SDATA.BIN (708 B): előjeles bájt-párok (dx,dy) -> valószínűleg mozgáspályák (ellenségek/ugrás/esés). NEM ütközés (korábbi tippem tévesnek tűnik). Nincs bizonyítva.
-- DEMO1-3.BIN: demó felvétel (billentyűzet-lejátszás?), GAMEDAT.BIN 20 bájt (0xe9 kitöltés).
-- A kibontott DATAnn.raw egy memóriakép (a fájl offsetje = memória offset a betöltő szegmensben): 0: térkép (w,h,cellák), 2032..7962 nullák (DATA01 esetén; a térkép mögötti puffer), ~7962-től 158 (0x9e) bájtos rekordok (entitás-szerű, ffff mezőkkel). A betöltő 10x10 db 0x9e méretű rekordot nulláz 0x5cfe-től -> ez a futásidejű entitástábla.
-- Nincs még: ütközés, entitásrekord mezői, DECOR hozzárendelés (a DATA fájlok nem hordozzák egyértelműen), fizika, AI -> ezekhez a FURY.EXE játéklogikai rutinjainak soronkénti olvasása kell (373 függvény, 16 bites, névtelen).
-
-## 7. Motor-szerkezet (olvasás közben)
-- FURY.EXE: kézzel írt assembly, ~370 függvény Ghidra szerint, kódszegmensek: 1000 (243 fv), 89fa (87), 9c1f (24), 8dd3 (16), 2353 (adat+önmódosító kód: 0x9090 NOP-olás).
-- Globális jelzők, nem paraméterátadás: bemenet (billentyű/joystick 0x201 port) -> [0x1f91..0x1f97] irányok, [0x26e8] tűz; 1000:4302 gyűjti össze, 1000:43bf a joystick-olvasó.
-- EMS (INT 67h) lapozás + hang far-hívások (9000:cb5a) -> a port nem 1:1, hanem viselkedés-másolás kell.
-- tools\allmaps.py: minden pálya kirajzolása (extracted\levels\*.png, levels_index.txt) - a DECOR-lap kiválasztása heurisztika, MEGBÍZHATATLAN (level_005 zavaros) -> a pálya->lap hozzárendelést a kódból/táblából kell kiolvasni.
-
-## 8. DINAMIKUS ELEMZÉS (emu\run.py) + a pálya memóriatérkép
-- emu\run.py: Unicorn-alapú 16 bites DOS-emulátor a FURY.EXE-hez (venv: tools\venv, unicorn+capstone). Stubolt INT 21h (fájlok), 10h, 16h, 67h(nincs EMS), port 0x3da/0x201/0x60, időzítő-IRQ (INT 8) injektálás szeletenként, régi vektor = IRET csonk (f000:0). Lefut az intrón át a demóig (demo1.bin, data53.bin, spr, decor06).
-  Használat: cd emu; ..\tools\venv\Scripts\python.exe run.py <max utasítás>
-  Memóriaírás-figyelő: Emu(watch={lineáris cím: címke}) -> kiírja ki írta (cs:ip).
-- PÁLYA-MEMÓRIATÉRKÉP: a kibontott DATAnn (25518 = 0x63ae bájt) a betöltő (1000:1f26) szerint a DS (0x2907) szegmens 0x5595 offsetjére másolódik. => nyers offset X = DS:(0x5595+X), azaz Ghidra DS-offset − 0x5595 = mező a pályafájlban.
-- Pl. [0x74ad] = raw[7960] (u16) = VILÁG-INDEX 0..9 -> DECOR = index+1 (1000:1c6b), zene (08be), hang/egyebek (f88f). Mind a 188 fájlban 0..9 érték. 0x74af = raw[7962] = entitásrekordok kezdete (SI=0x74af sok rutinban).
-- tools\allmaps.py most a helyes DECOR-t használja: extracted\levels\level_NNN.png -- ELLENŐRIZVE (level_053: gyár-pálya hibátlanul, a háttérrel együtt).
-
-## 9. Emulátor állapot / teendők
-- emu\run.py gyors módban (debug=False) ~7M utasítás/mp; 300M utasításig a demó (data53) betöltődik, de a pálya-futás még nem indul: a mintavétel szerint az idő ~87%-a az 1000:fb04-fb29 időzítő-szinkron ciklusban megy (17a számláló mod 0x72 == 0x6d). Gyanú: a PIT-újraprogramozás/időzítő-modell vagy a billentyű-IRQ (INT 9 / port 0x60) hiánya blokkolja a demó/menü továbbmenetelét.
-- Teendő: INT 9 injektálás (billentyű), PIT (port 0x40/0x43) modellezés, utána map-olvasó rutinok (ütközés) azonosítása probe1.py-vel.
-- Android: a végleges C++/SDL2 újraimplementáció Androidra is fordítható (SDL2 támogatja); addig a DOSBox-alapú megoldás (Magic DOSBox, DOSBox Pure) vagy js-dos böngészőben használható.
-
-## 10. Emulátor javítások + első játékmenet-felismerések
-- Emulátor-hibák megoldva: (1) az időzítő-IRQ szeletkörön belül sosem látta IF=1-et (a szinkron-ciklus CLI/STI aliasing) -> lépésenkénti futtatás míg IF=1; (2) Unicorn natív összeomlás önmódosító kód miatt -> mu.ctl_flush_tb() minden szelet után (lassabb: ~0.7M utasítás/mp). Most a demók (demo1,demo2: data53, data36...) lefutnak 400M utasításon át. Futtatás: emu\probe6.py <utasítás>, térkép-olvasók: emu\probe1.py.
-- INT 0 (osztáshiba) 1000:70de-nél előfordul (IDIV BX, BX=0 - 70c0 vektor-hossz rutin) - lehet emulációs eltérés, figyelni.
-- ENTITÁSTÁBLA: DS:0x7613 .. 0xb803, 10 db rekord, lépés 0x698 (=1688 B) -> pályafájl raw offset 0x7613-0x5595 = 8318-tól. Mezők (rekordon belül): +0x00 byte (irány/típus-jelző), +0x01 byte, +0x0c word (állapot: 0=inaktív, 1..3 aktív), +0x48/+0x4a (x,y bal-felső?), +0x4c/+0x4e (x,y a másik irányhoz), +0x56 word = képkocka-index; a képkocka-rekordok a rekord +0xb2-től 0x9e (158) bájtonként: [0]=x0 (−1 = nincs), [2]=y0, [4]=x1, [6]=y1 (befoglaló doboz).
-- JÁTÉKOS-ÜTKÖZÉS ELLENSÉGGEL: 1000:757b (byte[SI]==0 ág) és 1000:75eb (byte[SI]==1 ág): a játékos (DS:0x21ef, DS:0x21f1) pozíciója a rekord befoglaló dobozával összevetve -> AL=1 ha találat. Ezt kell portolni.
-- További térkép-olvasók (csempe-ütközés/megjelenítés jelöltek): 1000:0ef1, 1000:1433, 1000:f7d3, 1000:236d(init), 1000:f851.
-- Következő: 0ef1/1433/f7d3 elemzése (csempe-ütközés?), játékos fizika (mozgás-rutin a 0x21ef/0x21f1 írói), ellenség-mozgás (CDATA/FDATA pályák).
-
-## 11. TÉRKÉP-SORHOSSZ = 78 (javítva!)
-- A térkép-puffer fix 78 (0x4e) cella széles (1000:5cb2: index = y*0x4e + x, bázis DS:0x5599, 2 bájt/cella); a fejléc w,h csak a pálya valódi mérete. Max 78x51 = 3978 cella = raw[4..7960). Korábbi render (stride=w) a nem 78 széles pályáknál hibás volt; tools\allmaps.py javítva (extracted\levels\*). level_050 (46x21, jég) ellenőrizve.
-- 1000:5c91 = csempe-kirajzoló: cella(a,b) -> (col,row) a DECOR lapon (16x16).
-- 1000:0dd9 (+0ef1...) NEM csempe-ütközés: az ellenségek (DS:0x74d3) vonalát pixelenként a VGA-síkokból (4092/4892/5092/5892 szegmens) vizsgálja egy színindexre ([0xb8e9]).
-- Csempe-ütközés jelöltek: 1000:f7d3 (7500 olvasás), 1000:5ebe, 1000:0abf (elemzendő).
-
-## 12. JÁTÉKMENET-SZABÁLYOK (kódból kiolvasva)
-- Csempe-azonosító = a cella 2 bájtja: AL = oszlop, AH = sor a DECOR lapon (a cella tartalma maga a csempe).
-- GYŰJTHETŐK (1000:5eab, cella a [0x2188],[0x218a] csempe-koordinátán): AL==0 és AH==1 = ÉRME (lecseréli az üres csempére [0x518d]; számláló [0x1837]++, 100 érménél +1 élet ([0x1ef7], max 99) és [0xc]=1; hang 2); AH==3 = bónusz (pontszám [0xb8eb] += 900 (0x384)); AH==2 = extra élet (életek [0x1ef7]++, max 99). Más cella: nincs felvétel.
-- ÜTKÖZÉS (1000:f78e "szilárd-e a (x=[0x21ef], y=[0x21f1]) képpont?" -> AL=1 szilárd, 0 szabad): határon kívül: x<0, y<0, x>=[0x2194] -> szilárd; y>=[0x2198] -> szabad (leesés). Csempe szabályok (AL=oszlop, AH=sor): AH==3: AL<=4 -> szabad, egyébként pixelteszt; AL==0: AH==0 -> pixelteszt, AH 1..6 -> szabad, AH>6 -> pixelteszt; AL==1: AH 4..6 -> szabad, egyébként pixelteszt; minden más: pixelteszt.
-- PIXELTESZT: a csempe képpontjának 4 bites színe c (DECOR lap): c==0 -> SZILÁRD; c 1..7 -> szabad; c>=8: szabad ha c < [0x74b3] (raw[7966], byte), különben szilárd. (A (0,0) csempe teljesen 7-es szín = átlátszó "ég" -> az üres cella szabad.)
-- Képernyő/segédek: [0x2194]/[0x2198] = pálya szélessége/magassága képpontban; [0x2196] = képernyő-sor hossz bájtban.
-
-## 13. Pályafejléc-mezők és ütközés-ellenőrzés
-- raw[7960] u16 = világ (DECOR=+1); raw[7962] u16, raw[7964] u16 = JÁTÉKOS KEZDŐPOZÍCIÓ (x,y képpontban; DATA01: 48,144 - a bal oldali talajon, ellenőrizve); raw[7966] byte = szilárdsági küszöb (9..13); raw[7968..] = (x,y,típus) hármas-rekordok (kijárat/ellenőrzőpont? - elemzendő).
-- tools\solidmap.py <n> -> extracted\solid_NN.png: a kiolvasott szabályokkal a szilárd képpontok pirossal, kezdőpont zölddel. solid_01: talaj, lebegő blokkok, talapzatok szilárdak, oszlopok/háttér szabadok -> a szabályok hihetőek.
-
-## 14. JÁTÉKOS-FIZIKA (részleges, 1000:77fe és környéke)
-- Állapotstruktúra (DS): pozíció pixelben [0x2078]=x, [0x207a]=y; fixpontos [0x2070]=x, [0x2072]=y (pixel<<5, azaz 1/32 pixel); sebesség vx=[0x2060], vy=[0x2062] (1/32 px/képkocka); [0x2064] = a vy másolata/ugrás-segéd, [0x2090] = animációs/ugrás-lépés.
-- Bemeneti jelzők (1000:4302 gyűjti): [0x1f91]=balra, [0x1f93]=jobbra, [0x1f95]=fel/ugrás, [0x1f97]=le; [0x26e8]=tűz.
-- 1000:77fe (sebesség-frissítés, ha [0x209a]==0): ha nem "talajon" ([0x206e]!=1) -> vy += 8 (gravitáció). Jobbra: vx += 9, balra: vx -= 9 (lejtőn [0x557d]!=0 -> ∓6 korrekció). Ugrás: [0x1f95]==1 és [0x206e]==1 -> vy = -(|vy|) ... vy -= 0x5a (90) (ha [0x140e]!=0: vy = -0xba); lejtőn +0x43.
-  Csillapítás: vx,vy,[0x208a] *= BX/100, BX=0x62 (98%), talajon ([0x206e]!=0) 0x5f (95%), lejtőn 0x62. Ha talajon és |vy|<0x20 -> vy=0.
-  Korlátok: vy ∈ [-0xb0, +0xd0], vx ∈ [-0xd0, +0xd0] (kivéve [0x558b]==1 -> vy nincs korlátozva).
-- 1000:77b1 (lejtő-ellenőrzés): (x>>5, (y>>5)+8) pont szilárd? ha igen: x+1 szabad -> vx += 6; x-1 szabad -> vx -= 6.
-- 1000:5733: függőleges lefelé szkennelés (x=63-tól oszlop, y növekvő) - ~10000 hívás/demó: talajkeresés/árnyék.
-- 1000:7045-7091: mozgó platform viszi a játékost (rekord +0x48/+0x4c, +0x4a/+0x4e különbség -> [0x2078]/[0x2070] += különbség (<<5)).
-- Hiányzik még: a pozíció-integrálás (vx,vy -> [0x2070/72]) és a vízszintes/függőleges ütközés-feloldás sorrendje, állapotgép ([0x1fb9] állapotkód, [0x1fbf], [0x1875]).
-
-## 15. ÜTKÖZÉS-FELOLDÁS ÉS POZÍCIÓ (emu\probe8.py: ki írja [2070/72/60/62/6e]-t)
-- A játékos egy ~16 px széles, 8 px sugarú LABDA-szerű lény: a talajt a középpont alatt +8 px-nél vizsgálja (f78e).
-- 1000:5733 / 5712 / 5828: TALAJ-JELZŐ [0x206e] beállítása: a lábsor (y>>5)+8 mentén x, x+1, x+2 ... pontokat teszteli f78e-vel; 5828 -> [206e]=1 (talajon), 5712 -> 0.
-- 1000:7e00 FÜGGŐLEGES FELOLDÁS (ha vy>=0, esés): 5712-vel megnézi a talajt; ha beleért: y_fix = (((y_fix>>5)-1)<<5)+0x10 (1 px-et fölfelé a félcsempe-közepre, ismétli amíg szabad), majd POTTYANÁS: vy = -vy (ha pozitív) * 80/100 (restitúció 0.8); [0x557f/0x5581] oldalsó-érintés jelzők.
-- 1000:7ee1.. VÍZSZINTES FELOLDÁS: 81ff = kitolási távolság (max [18ab]=8 px) a [18af],[18b1] irányban (1,0 / -1,0 / ...), a találat után x_fix = ((x_fix>>5) ± kitolás)<<5 + 0x10, vx = -vx*80/100 (falról is 0.8-szeres visszaverődés).
-- 1000:81ff: "mennyi a behatolás" mérő: f78e-vel lépked a megadott irányban max [18ab] pixelt.
-- A fixpontos pozíció pixelközép = (pixel<<5)+0x10 (azaz fél pixel): x_px = x_fix>>5.
-- Mozgó platform (1000:7045), tolható blokk (1000:3d8b, entitás @0x204f), kilövés/hajítás (1000:ce6d: szög [0x2066], sin/cos táblák d25e/d27f, vx=cos*..., 0x280=640 skála) külön rutinok.
-- Még nincs meg: a vx,vy -> x_fix,y_fix integrálás pontos helye (valószínűleg 1000:79c6/7a..., a "fx 79f0 / fy 79fa" írók, ill. 8062/807d függőleges ág), és az állapotgép.
-
-## 16. POZÍCIÓ-INTEGRÁLÁS = 1000:79c6 (MEGTALÁLVA)
-- Ha az állapot [0x1fb9] <= 5 (él/normál): x_fix += vx ([0x2060]); y_fix += vy ([0x2062]) (képkockánként, nincs dt); [0x208a] += [0x2088]; [0x2068] = [0x2066] + [0x208a] (az utóbbi három a forgás/szög-jellegű segédérték).
-- Ha vy != 0: kész (a függőleges feloldás a 7e00 ágon történik). Ha vy == 0 és a régi pozíció (x, y+8) szilárd (talajon állt): LEJTŐKÖVETÉS: az új x-nél lefelé szkennel (y+8, y+9, ... y+15, 8 próba); az első szabad ponton k px-et lejjebb viszi (y_fix += 0x20*k), tehát lejtőn lefelé a talajhoz tapad; ha mind a 8 szilárd (meredek emelkedő), oldalpróbák (x±1..3 a régi ponton); ha ott szilárd: vy = |vx|, y_fix += |vx|.
-- Összefoglaló képkocka-sorrend (játékos): bemenet -> 77fe sebesség (gravitáció/gyorsulás/ugrás/csillapítás/korlát) -> 79c6 integrálás + lejtőkövetés -> 7e00 függőleges feloldás+pattanás -> vízszintes feloldás+pattanás (7ee1..) -> 5733 talaj-jelző -> 5eab gyűjthetők -> 757b/75eb ellenség-találat.
-
-## 17. JÁTÉK-ÁLLAPOT [0x1fb9] (részben; ✔ = kódból közvetlen, ? = következtetés)
-- 0 = alaphelyzet (1000:6d6e, pályabetöltés után) ✔; 6 = pálya indul/belépés (1000:68c5) ✔; <=5 = normál játék (a fizika csak ekkor fut: 77fe/79c6 `[1fb9] <= 5`) ✔; 0xa = halál-animáció (4a20/696f, ütközés) ?; 0xb = a pálya aljára leesés (6623: (y>>5)-7 >= [0x2198]) ✔; 0xc = [0xb8eb]==0 ÉS állapot==5 -> "lejárt" (2839); [0xb8eb] valószínűleg IDŐ/ENERGIA számláló (a 3. sorú bónusz-csempe +900-at ad hozzá: IDŐBÓNUSZ?) ?; 0xd (2846), 0xe (69a2), 0x10 (4d8d), 0x11 (4cb9) = további vég-/átmeneti állapotok (pálya vége, game over) ?
-- [0x21ed] = 0x3f (63) minden halál/átmenet előtt: fade/várakozás számláló ✔. [0x1fbf], [0x1fc1], [0x1875] = további állapotjelzők (animáció fut / bemenet tiltva) ?.
-- Állapotváltó függvények: 2825, 49a4, 4c87, 4d4e, 65f8 (4 helyen), e1f6 (8 INC: az állapot-léptető).
-- Teendő: 1000:65f8 (586 utasítás, fő pálya-állapotgép) és 1000:e1f6 soronkénti olvasása; sérülés/élet: [0x1ef7] (életek), [0xc] byte (élet-felvétel jelző).
-
-## 18. 1000:65f8 = KÉPKOCKÁNKÉNTI VILÁG-INTERAKCIÓ (✔ kódból)
-- Játékos befoglaló doboza: bal-felső (x=[0x5591], y=[0x5593]) pixelben, mérete 16x16 (+0xf). (A [0x2078/7a] középpont; [5591/93] = a doboz sarka.)
-- Csak ha [1fb9] <= 5 és az entitás@0x204f +0xc byte != 0 (játékos él). Sorrend:
-  1. LEESÉS: (y_fix>>5)-7 >= [0x2198] (pályamagasság px) -> 54ff hívás, állapot [1fb9]=0xb, [21ed]=0x3f.
-  2. 5 db téglalap DS:0x754b..0x7573 (rekord 8 bájt: x0,y0,x1,y1 u16 = pixel) = PÁLYAFÁJL raw[8118..8158): ha a játékos doboza metszi -> [1fbf]=4 (feltehetően KIJÁRAT/cél-zóna), [1efb]=y1 mentve.
-  3. 20 db téglalap DS:0x7573..0x7613 = raw[8158..8318) (8 bájt/rekord, -1 az első mezőben = nincs): metszés -> [1fbf]=1 (SÉRÜLÉS/halálos zóna: tüskék, víz...) és ha [208c]/[208e]!=0 akkor [208c]=3.
-  4. 8 db lövedék/mozgó veszély DS:0x51bb..0x521b (12 bájt/rekord; [+8]>0 aktív; pozíció/4+3 tolerancia ±9 px) találat -> [+8]=-1 (elhasznál), [1fbf]=1.
-  5. ENTITÁS-TÁBLA (DS:0x7613..0xb803, 10 db, lépés 0x698): aktív ([+0xc] 1..3), [+1] byte jelző nem 0, [+0x34]!=0; a játékos irányától ([0x558d]: 1..4) függő sebezhetőség: [+1] bitjei 2/8/4/1 kellenek (1=fel? 2=le? ...) -> doboz-metszés a képkocka doboza ([+0xb2 + [+0x56]*0x9e]) és a [+0x48],[+0x4a] pozícióval -> pixel-ütközés f78e-vel (6805).. (folytatás: 1000:6808+ nincs olvasva).
-- Pályafájl-térkép bővítve: raw[7960] világ; [7962..7966] kezdőpoz+küszöb; raw[7968..8118) = ? (valószínűleg további rekordok: ellenőrzőpontok/ gyűjthető-lista); raw[8118..8158) = 5 cél-zóna; raw[8158..8318) = 20 veszélyzóna; raw[8318..) = 10 entitás (0x698 B).
-- [0x1fbf] = a játékos állapotjelző: 1 = megsérült/meghal ✔, 4 = cél-zóna ✔ (feltevés a jelentésre).
-
-## 19. PÁLYAFÁJL RÉSZLETES TÉRKÉPE (raw offset = DS offset - 0x5595)
-- 7960 u16 világ | 7962,7964 u16 kezdő x,y (px) | 7966 byte szilárdsági küszöb
-- 7968..7998: 5 db PORTÁL/AJTÓ rekord (6 bájt: x, y, cél; DS 0x74b5..0x74d3; a 16x16 játékos-doboz metszi a (x..x+15?, y) pontot): ha cél bit15=0: ÚJ PÁLYA/ÁTMENET: [0x558f]=cél, [1fb9]=6 (pályabetöltés), vx=0; ha bit15=1: ROOM-VÁLTÁS a [0x5373+idx] (512 bájtos "meglátogatva" jelzők): ha még nem járt ott -> jelző=1, [0x558f]=cél&0x7fff, a kezdőpozíció (74af,74b1) = a hozzá tartozó mentett pont (DS 0xb923 tábla, -1 = nincs) vagy a játékos pozíciója 8 px-re igazítva (ELLENŐRZŐPONT), ha [BX(0xb937)]!=0 -> halál-animáció [1fb9]=0xa ([558c]=1) különben [1fbf]=0xa. (Itt a [5225]!=0 -> [1fb9]=0xe.)
-- 7998..8038: 5 db rekord 8 bájt (DS 0x74d3..): a 1000:0dd9 pixel-vonal vizsgálja (x,y,x_vég,..): SÁRGA/színalapú vonalak (lézer/kötél?) - elemzendő
-- 8038..8118: 10 db rekord 8 bájt (DS 0x74fb..0x754b): a 65f8 6a20 körüli ága kezeli - elemzendő
-- 8118..8158: 5 cél-zóna | 8158..8318: 20 veszélyzóna | 8318..: 10 entitás x 0x698.
-- DATA01: portálok (1208,136)->1, (1224,136)->1, (8,168)->0x8063 (a bal szélen: bit15 -> room 0x63 = 99 - "vissza/start-room"?).
-
-## 20. TOVÁBBI ZÓNATÍPUSOK (1000:65f8 folytatás ✔)
-- raw[8038..8078) = DS 0x74fb..0x7523: 5 db TELEPORT-zóna (8 bájt: x, y, cél_x, cél_y; a játékos-doboz tartalmazza a (x,y) pontot): [1fbf]=3; cél = (cél_x-8, cél_y-8) -> [0x1f01],[0x1f03]; vx=vy=0 (a játékost a célhoz viszik). raw[8078..8118) (DS 0x7523..0x754b) = még ismeretlen rekordok.
-- raw[25432..25482) = DS 0xb8ed..0xb91f: 5 db SZÉL/SZALAGHAJTÁS-zóna (10 bájt: x0,y0,x1,y1,flags): ha a doboz metszi (és flags bit15=0): [21ae]=1 és a flags&7 szerint a sebesség módosul MINDEN képkockán: 0: vy+=6 (le), 1: vx+=6 (jobbra), 2: vy-=6 (fel), 3: vx-=6 (balra), 4/5/6/7: ugyanaz 12-vel (erős). -> ventilátor/légáram/szalag.
-- raw[25218..25432): DS 0xb817..0xb8ed: háromféle 8 bájtos zóna-csoport -> [0x187d] = zóna-azonosító (csoport0: 0..4, csoport1: 5+idx, csoport2: 10+idx, csoport3 0xb88f..: ...): valószínűleg kapcsolók/felvehető tárgyak (ha [187d]==-1, azaz még nincs aktív).
-- Pályafájl vége: raw[25432..25518): szél-zónák; DS 0xb923.. (nincs a fájlban? a 0xb937/0xb923 táblák az exe saját adatai).
-
-## 21. BÖNGÉSZŐS PROTOTÍPUS (port\) - ELSŐ JÁTSZHATÓ ÁTÍRÁS
-- Fájlok: port\index.html, port\game.js, port\data\ (levels.json = 166 pálya, decorNN.png/.idx = lapok + 4 bites színindexek). Export: tools\export_web.py. Indítás: port\start.bat (helyi szerver http://127.0.0.1:8765), URL-ben ?level=N.
-- Megvalósítva: csempe-render (78-as sorhossz), képpontos ütközés (f78e), fizika (77fe: gravitáció 8, gyorsulás 9, ugrás -90, csillapítás 98/95%, korlátok), integrálás+lejtőkövetés (79c6), pattanás 0.8 (7e00 / vízszintes), érme/élet/bónusz-felvétel, veszély/cél/teleport/portál-zónák, szél-zónák, leesés-halál; dbg: szilárd terület + zónák látszanak. Érintős gombok Androidra (pointer:coarse).
-- KOORDINÁTA-KONVENCIÓ (kísérletileg igazolva): a pozíció X = a 16 px széles doboz BAL széle, Y = a doboz függőleges KÖZEPE (talaj-próba y+8). A prototípus belső (cx,cy) = (X+8, Y). A kezdőpont (48,144) az 1. pályán így szabad levegőben van és ~24 px-et esik a talajra.
-- Ismert eltérések/hiányok: sprite/animáció (helyőrző labda), ellenségek (entitások), lövedékek, kapcsoló/tárgy-zónák, hang/zene, pontos képkockaszám (30 fps feltételezett), ugrás-/állapotgép, a függőleges/vízszintes feloldás sorrendje közelítő (talaj-jelző +9 px-es próbával), pályaváltás célja (portál target jelentése).
-
-## 22. ENTITÁSOK / ELLENSÉGEK (emu\probe9/10.py megfigyelés + pályaadat)
-- Egy pályán max. 10 entitás-slot (raw[8318 + i*0x698], rekord = 0x6c fejléc + 10 db 0x9e-es alrekord). Fejléc: +0 u8 TÍPUS (0/1/2), +1 u8 SEBEZHETŐSÉG/VESZÉLY-maszk (15 = minden oldalról ölő ellenség, 0 = ártalmatlan), +8 u16 (járkálóknál 20/30, mozdulatlanoknál 0), +0xa u16 (járkálóknál 3), +0xc u16 ÁLLAPOT (0=inaktív, 1=aktív, 2-3=?), +0x10..0x16 / 0x18..0x1e aktiváló téglalapok (-1 = nincs), +0x48/+0x4a = x,y (bal-felső, px), +0x4c/+0x4e = előző x,y, +0x56 = aktuális alrekord (képkocka) index, +0x6a = 1.
-- ALREKORD (0x9e B, +0x6c + idx*0x9e): [0],[2] = x,y (sprite-lap forrás/kezdőpoz), bbox (ütköző doboz) a +0x46..0x4c-n: DATA53 #3: (56,64)-(87,79) = 32x16 px.
-- Aktiválás (1000:2fc9, képkockánként): ha [+0xc]!=1 és a játékos benne van a [+0x10] téglalapban (vagy kívül a [+0x18]-ben, vagy a [+0x20] entitás feltétele teljesül) -> [+0xc]=1, pozíció = alrekord[0..2], képkocka=0, számlálók 0.
-- Képkocka-ráta: az emulált játéklogika ~330 000 utasítás/képkocka (az emulátor lassú; 364 képkocka / 120M utasítás).
-- MOZGÁS (DATA53, megfigyelt, képkockánként): #3,#7 (típus 1, b1=15): JÁRKÁLÓ ELLENSÉG, 2 px/képkocka vízszintesen a padlón (y=160), irányt vált falnál/peremnél; irány-képkocka [+0x56]: 0 = balra, 1 = jobbra. #2 (típus 0, b1=0): 3 px/képkocka vízszintes mozgó objektum (platform/lift) falnál visszafordul. #4 (típus 1, b1=15): lassú (−0.5 px/kk x, −0.2 px/kk y) ívelt úton lebegő ellenség, animációs képkocka 3. #0,#1,#6,#8,#9: mozdulatlan (platform/tárgy). A pontos mozgás a (+0x34.. +0x66) mezők és az alrekordok szkriptjéből jön - még nincs teljesen megfejtve.
-- Az ellenség-találat (757b/75eb) az alrekord bbox-át használja; a 65f8 ellenség-ága ([+1] bitjei a játékos irányától függően: [558d] 1..4 -> bit 2,8,4,1) a lerúgás/fejre ugrás szabályát adja.
-
-## 23. ELLENSÉG-PROTOTÍPUS ELLENŐRZÉSE
-- port\game.js: járkáló ellenség (típus 1, +8 != 0): 2 px/kk, falnál/peremnél fordul (f78e-teszt a vezető élen y+bh/2-nél és a talajon y+bh-nél). Entitások halmaza az export_web.py-ból (ents: i,type,b1,w8,x,y,bw,bh); veszélyes (b1!=0) -> halál; helyőrző téglalapok (piros = veszélyes, zöld = ártalmatlan).
-- Ellenőrzés az emulátor megfigyeléssel (DATA53): #7 tartomány emulátor 96..312, prototípus 96..310 -> EGYEZIK. #3 (720..554 az emulátorban) a prototípusban azonnal visszafordul (a ládákon áll: a vezető él-teszt a ládacsempét falnak veszi) -> a járkáló fal/perem-tesztje még pontosításra szorul (valószínűleg más pont/magasság az eredeti 3b..3d rutinokban: 1000:33bf/38af/3c06/3cbb f78e-hívásai).
-- Következő: a 33bf/38af/3c06/3cbb mozgásrutinok (entitás-mozgás) soronkénti olvasása a pontos tesztpontokért; mozgó platformok (#2 típusú: 3 px/kk) és ívelt útvonal-követők (#4) szabályai.
-
-## 24. ENTITÁS-MOZGÁS MEGFEJTVE (útpontok) ✔ ellenőrizve az emulátorral (DATA53)
-- Az alrekordok (0x6c + k*0x9e) [0],[2] = ÚTPONT (x,y px); a mozgó entitásnál alrekord0[4]==1 és az útpontok sorrendben követik egymást (a lista -1 / (0,0) bejegyzésnél véget ér); az entitás oda-vissza (ping-pong) halad az útpontok között egyenes vonalban. DATA53: #3: 720<->552, #7: 312<->96, #2: 471<->49 (y=29), #4: 1200,144 -> 1167,157 -> 1155,159 ... (íves). Egyező az emulátor-megfigyeléssel.
-- Sebesség: megfigyelt 2 / 3 / 0.5 px/kk, az alrekord [6] értékei 4 / 5 / 2 -> heurisztika sp=[6]/2 (>=4) különben 0.5 (NEM biztos formula; a pontos a 1000:33bf/4196/45c8 körül keresendő).
-- ÉLETERŐ: u8 [+8] = max életerő (HP), [+9] = aktuális (a 2fc9 aktiváláskor [+9]=[+8]); a játékos lövedékei (tábla DS:0x1ec5..0x1ef5, 4 db x 12 bájt: x,y,..,[+8]=sebzés,[+0xa]) a 1000:2481-ben csökkentik: [+9] -= sebzés; <=0 -> állapot 2 (haldoklik), pontszám [+0xa] a [0x5587]-hez; [+4]!=0 -> állapot 0xa (villog). HP 0 = sebezhetetlen (pl. #4).
-- Tolható láda (típus 0?): 1000:3b16/3c06/3cbb/3d8b: a játékos tolja ([1f91]/[1f93]); 3c06: a láda bal élén y+h/4, 2h/4, 3h/4 pontokon f78e + 757b teszt -> ha szabad, x-1.
-- port\game.js: útpont-ping-pong, veszélyes ellenség érintése öl. export_web.py: ents: wps, sp, hp.
-
-## 25. SPRITE-OK (ellenségek) ✔
-- Az entitás-sprite lap: SPR{világ+1:02d}B (DATA53: világ 5 -> SPR06B; az emulátor is spr06b.lbm-et töltött). A játékos lapja: SPR00.
-- Alrekord +0x46..+0x4c = a sprite forrás-téglalap (x0,y0,x1,y1) a lapon; MASZK = ugyanez a téglalap közvetlenül ALATT (y + magasság): fehér = átlátszatlan, fekete = átlátszó. A további négy téglalap (+0x4e.. +0x64: 32 soronként) a planáris módhoz előre eltolt másolatok (0..3 px vízszintes eltolás) - natív motorban nem kell.
-- Aktuális képkocka = az útpont-forrás indexe (e.k): a járkálónál 0 = balra tartó (wp0->wp1), 1 = jobbra tartó.
-- port\game.js: sprite() maszkolt rajzolás cache-sel; export_web.py: ents.frames + data\sprNNb.png. Ellenőrizve: DATA53 egér-ellenség (32x16) rendben jelenik meg és mozog.
-- Hátra: játékos-sprite (SPR00 + animáció-táblák), animált csempék, sprite-ok A-változatai (spr0NA), lövedékek.
-
-## 26. JÁTÉKOS-SPRITE (SPR00) ✔ (részben)
-- [0x2190] = a játékos képkocka-kódja = bájtoffset a planáris spritememóriában (80 bájt/sor): kód = blokk*0x500 + oszlop*3, ahol blokk = 16 soros sáv (y = blokk*16), oszlop = 16 px széles képkocka (x = oszlop*16); [0x2096]*3 hozzáadódik (forgás/animációs fázis). A 0x4ec0 feletti kódok a lap második feléből jönnek (+0x2580 az eltolás; 1000:8318).
-- SPR00.LBM: sárga 16x16 szőrmók-képkockák, a MASZK a sprite FÖLÖTT 16 sorral (az entitás-lapoknál ALATT). Gördülő (arc-forgatásos) képkockák a 14. blokkon (y=224), 12 oszlop (x=0..176); a 16. blokkon (y=256) levegőben lévő változat.
-- Kódok (1000:85f4..86f3): 0x4603 (blokk14,oszl1), 0x4618 (o8), 0x4615 (o7), 0x461b (o9), 0x4621 (o11), 0x4624 (o12), 0x53e1/0x53e4 (blokk16-17), 0x4ec0.. (blokk15+), 0x191b, 0x1e24, 0x2321, 0x3700, 0x500 ... = további pózok (halál, ujjongás, bámulás). Az állapot->kód hozzárendelés még nincs teljesen feltérképezve.
-- port\game.js: a játékos 14. blokk, oszlop = (x/4)%12 (gördülés), levegőben a 16. blokk (közelítés).
-
-## 27. HANG (effektek)
-- A hangfüggvény 1000:428f (AX = hangazonosító 0..24; >=25 másik ág); az id n a betöltési sorrend szerint a SAMPLE{n+1} (11127 Hz, 8 bit). Kontextus-alapú hozzárendelés (hívóhelyek): 2 = gyűjthető felvétele (5eab), 8 = halál-animáció (49a4), 1 = 4d4e (állapot 0x10), 12 = 4c87 (állapot 0x11), 9 = 65f8 4 helyen (találat/zóna), 15/16/17 = kilövés-rutin (ce6d), 21 = lövedék-találat (2481, 45c8), 22 = 45c8, 24 = 2825 (idő lejárt), 3 = 4a88, 4 = 5f5a, 5 = 4ace, 6 = 4db9, 7 = e539, 10 = 44ea, 11 = 399b, 14 = 5a36, 18 = 2428, 19 = 59b5, 20 = 191d, 0 = e1f6.
-- Prototípus: sfx(2) felvételnél, sfx(8) halálnál (WAV: port\data\snd\SAMPLEnn.wav, a böngésző az első billentyű/kattintás után játssza). A zene (KMD) még nincs: saját zenemodul-formátum.
-
-## 28. JÁTÉKOS-LÖVÉS (1000:2428 spawn, 1000:2481 mozgás/találat) ✔ kódból
-- Lövedék-tábla DS:0x1ec5..0x1ef5: 4 db x 12 bájt; szabad slot = x==-1. Spawn (2428): x=y=játékos (x_fix>>5), balra nézéskor ([0x1861]==-1) x-16; [+8] = sebzés = [0x1897]; [+0xa] = vx = +7 / -7 (0xfff9) px/kk; hang 18 (0x12).
-- Mozgás (2481): x += vx minden kk; ellenség-találat: lövedék (x,y) a [+0x48]-16.. ill. [+0x4a]-7.. dobozban és a rekord képkocka-dobozán belül (bbox) -> [+9] -= sebzés; <=0 -> állapot 2, pontszám; hang 21. Lejárat: kívül van a képernyő-ablakon ([0x21a4]-16 .. +0x150=336 px, max pályaszélesség-16), vagy a (x+4,y+3), (x+8,y+4), (x+12,y+3) pont szilárd (f78e) -> szikra (191d) és a slot felszabadul (x=-2/-1).
-- port\game.js: F / Ctrl / Enter / ● gomb: max 4 lövedék, 7 px/kk, szilárd falnál vagy 168 px távolságban eltűnik, 10 sebzés (a [0x1897] értéke még nem ismert!), HP 20 -> 2 találat (DATA53 #7 ellenőrizve). Lövedék-sprite: helyőrző fehér téglalap.
-
-## 29. PORTÁLOK = KIJÁRAT + ELLENŐRZŐPONT (értelmezés, prototípusban ellenőrizve)
-- A portál-rekordok cél-mezője: bit15 = 0 -> KIJÁRAT (a cél = a saját pályaszám, pl. DATA01 (1208,136),(1224,136)->1; a pálya jobb szélén, 2 db szomszédos pont) -> pálya kész, [558f]=cél, [1fb9]=6 (új pálya). bit15 = 1 -> ELLENŐRZŐPONT (0x8063 stb. = azonosító/512 bájtos "meglátogatva" jelzőtábla indexe): első érintéskor a pozíció 8 px-re igazítva (((x+4)&~7)-8) lesz az újraéledési pont (74af,74b1) (1000:6937..).
-- PIC\CHOOSE.LBM: valószínűleg a pálya-választó térkép; a pályák sorrendje/ágai a [558f] és a választóképernyő logikájából jön (nincs megfejtve).
-- port\game.js: kijárat -> a következő pályaszám (a prototípusban sorban), ellenőrzőpont -> újraéledés ott. Teszt: DATA01: cp (0,152), respawn (8,152); kijárat (1210,140) -> 2. pálya.
-
-## 30. ZENE (.KMD) - első elemzés
-- KMD = tracker-modul AdLib/OPL2 hangszínekkel: fejléc [u8 minták/hangszínek száma+1?][u8 sorrendlista hossza+1][0x7f][u8], majd a sorrendlista (b-1 bájt, minta-számok), nullákkal kitöltve 0x83-ig; 0x83-tól hangszínrekordok szöveges névvel ("shortbass", "bassdrum", "snaredrum", ...) + OPL2 operátor-regiszterek (pl. f0 f0 03 b6 00 01 04 00: attack/decay, sustain/release, hullámforma...). Utána a minták és a zárófájl-részek (nullás kitöltések 26124 körül).
-- A lejátszáshoz kell: (1) a minta-formátum megfejtése, (2) tracker-lejátszó, (3) OPL2 emuláció (pl. Nuked-OPL / JS: opl.js). A játék SB-n digitális effekteket (AIFF), zenét OPL-en játszik.
-- Állapot: NEM kezdtem el; a zene a végső natív motorban (SDL2 + beágyazott OPL emulátor) készüljön el, nem a böngészős prototípusban.
-
-## 31. NATÍV MOTOR (SDL2/C++) - első váz ✔ lefordul és fut
-- Hely: native\ (src\data.hpp = adatolvasók: ILBM, RLE, pálya; src\game.hpp = szabályok; src\main.cpp = SDL2 ablak/rajzolás). Fordítás: native\build.bat (MinGW g++, SDL2 az msys64-ből), futtatás: native\run.bat [pálya]. Az eredeti fájlokat olvassa közvetlenül (DAT\DATAnn.BIN RLE-kibontás, DEC\DECORnn.LBM, SPR\*.LBM) - nincs konvertálás.
-- Billentyűk: nyilak/WASD mozgás, szóköz/fel ugrás, F/Ctrl/Enter lövés, F1 szilárd terület, PgUp/PgDn vagy [ ] pályaváltás, R újraindítás, Esc kilépés.
-- Fejetlen ellenőrzés: `SDL_VIDEODRIVER=dummy fury.exe <mappa> <pálya> <képkocka> <ki.ppm>` lefuttat N képkockát (40. után jobbra), PPM képet ment és kiírja a játékos pozícióját.
-- VÁLTOZÁS a JS-prototípushoz képest: a mozgás tengelyenként szétválasztva (előbb vízszintes mozgás+feloldás, aztán függőleges) - így falnál nem "mászik fel" a játékos a blokkra (a korábbi sorrend 50 px-et ugratott). A JS prototípus ezt még nem tartalmazza.
-- Hiányzik a natív motorból: hang (AIFF -> SDL audio), HUD-szöveg (ablakcímben van), zene (KMD + OPL), tolható ládák/szilárd entitások, menü/pályaválasztó, pontos képkockaszám.
-
-## 32. NATÍV MOTOR: HANG + HUD
-- src\audio.hpp: SND\SAMPLEnn.IFF (AIFF, 8 bit) betöltés, 8 szólamú keverő (SDL callback, 22050 Hz S16). Események: felvétel->2, halál->8, lövés->18, találat->21, legyőzés->22. ALAPBÓL NÉMA (a felhasználó kérésére): M billentyű = hang be/ki.
-- HUD: 3x5 bitmap számjegyek a bal felső sarokban: C<érme> L<élet> (ellenőrizve fejetlen képmentéssel).
-- Hátra: zene (KMD + OPL2), tolható ládák/szilárd entitások, menü/pályaválasztó, további hangok kötése.
-
-## 33. ENTITÁS-MOZGÁS PONTOSAN (1000:3e6a) ✔ emulátor-egyezéssel
-- Az entitás-rekord NEM tartalmaz szkriptet; a viselkedés a 10 alrekordból (0x9e B) és a kódból jön. Alrekord-mezők: [0],[2] = útpont (x,y); [4] = KÖVETKEZŐ alrekord (útpont) indexe; [6] = sebesség; [8] (byte) = MOZGÁSTÍPUS; +0x46..0x4c = sprite-téglalap. Az aktuális alrekord indexe a rekord +0x56 mezője (= a megjelenített képkocka is).
-- Mozgás: az entitás az aktuális alrekord útpontjáról a [4] által mutatott alrekord útpontja felé halad; ha ott a (x,y) egyezik, az az alrekord lesz az aktuális. next==saját index és típus<2 -> MOZDULATLAN (a nem mozgó tárgyak). Ping-pongnak látszik, ha 0<->1 mutat egymásra; a láncolt útvonal (pl. #4: 0->1->2->3...) ciklusban jár.
-- Sebesség ([6]=sp): sp<3: 1 px minden (4-sp). képkockában (időzítő [+0x50]: kezdet 5, -1 képkockánként, mozgás ha <2+sp, utána 5); sp>=3: (sp-2) px/képkocka. (Megfigyelt 0.5 / 2 / 3 px/kk <-> [6] = 2 / 4 / 5.) Típus 5-nél a lépés x3.
-- Mozgástípus: 0 = tengelyenként: előbb x, azután y (a lépés csökkentésével pontosan ráigazít); 1 és 5 = egyenes vonal az útpont felé (irány-tábla DS:0xc46f, 15a8 szögfüggvény); 2 = a játékos y-át követi (y -> játékos_y-16), 3 = a játékos x-ét követi (x -> játékos_x-8), 4 = mindkettőt követi (ÜLDÖZŐ); a követők 'lépés'-szer 1 px-et mozognak képkockánként.
-- Sprite = az aktuális alrekord téglalapja (+ maszk). Befoglaló doboz = ennek mérete.
-- Natív motor: native\src\game.hpp ezt valósítja meg; ellenőrzés DATA53: #2 49..471, #3 552..720, #7 96..312, #4 (1057..1200, 131..159), a többi mozdulatlan = az emulátor-megfigyeléssel EGYEZIK (a sebességképlet is pontos).
-- Nyitott: mi indítja a kapcsolókat/ketreceket/ajtókat (állapot [+0xc] 2..0xa és az aktiváló téglalapok +0x10..0x1e, +0x20 függőség), kulcs-mechanika, a mozgó platform szilárdsága a játékosnak (757b/75eb: típus 0 / b1==0 entitás: a játékos rajta áll).
-
-## 34. SZILÁRD ENTITÁSOK ÉS PLATFORM-VITEL
-- Az alrekord +0xa (byte) == 1 = SZILÁRD entitás (platform, láda, kapu): 765b a [DI+0xa]==1 feltétellel és a sprite-doboz (+0x46..) alapján vizsgál pontot; a 757b a típus 0 / veszély 0 entitásokat (tolható/ütköző tárgyak), a 75eb a veszélyes típus 1-et, a 76c9 bármely aktív entitást (állapot 1..3), a 7731 a mozgó platformot (a [+0x48],[+0x4a] és az előző [+0x4c],[+0x4e] eltér) vizsgálja -> 7045: a platform elmozdulását átadja a rajta álló játékosnak.
-- Statisztika az összes pályán (alrekord0): szilárd (+0xa==1) = ~53 entitás, szinte mind típus 0 (veszély 0); mozgástípusok: 0 tengelyenkénti (384+), 5 egyenes x3 (46), 1 egyenes (23), 3 vízszintes követő (17), 4 mindkét irányú követő (8), 2 függőleges követő (2).
-- Natív motor: Game::entitySolid() minden képpont-ütközésbe beleszámít; a szilárd entitás elmozdulását a rajta álló játékos (láb a doboz tetején) átveszi (game.hpp). A doboz-szélesség közelítés (a kódban x + (x1-x0) - 8 szerepel, értelmezése nyitott).
-- Hátra: tolható ládák (3b16/3d8b), kapcsolók/ketrecek állapotváltása (+0xc), kulcs, ajtók.
-
-## 35. ÚJ MECHANIKA FELFEDEZVE: FELÜLET-VÁLTÁS ([0x558d] orientáció, [0x1875] állapotgép) - 1000:5f5a
-- [0x558d] = a játékos aktuális ORIENTÁCIÓJA / "gravitáció-iránya" 1..4 (az entitás-sebezhetőségi bitek is ettől függnek: bit 2,8,4,1 <-> 1..4; a 65f8 entitás-ága). [0xb803],[0xb805],[0xb807],[0xb809] = 4 db jelző (0/1): melyik irányban van tapadható felület (a 4 "szomszédos" slot; 1000:5f8c összegzi és ha pontosan 1 db: csak a hozzá tartozó orientáció érvényes).
-- Az 1000:5f5a állapotgép ([0x1875] = 0..5): álló helyzetben ([2060]==[2062]==0, talajon, nincs animáció/halál) LE gomb ([1f97]) -> 490f pixel/felület-teszt a játékos lába alatt (x+7, y+16) -> [1875]=1, [1fbf]=5 -> elengedéskor 2 -> irány-gomb (bal [1f91]/jobb [1f93]) -> hang 4, [1879]=régi orientáció, [1875]=4 és az orientáció léptetése (4->3->2->1, a megfelelő jelző [b805],[b807],[b809] ellenőrzésével) = A SZŐRMÓK FALRA/PLAFONRA MÁSZIK ("mászás/forgás"); a 3. állapot (fel/lövés/le gomb, [1871]) = ugrás/elengedés a felületről.
-- Következmény a portra: a játékos NEM csak a padlón jár: a [558d] orientáció szerint a 'padló' iránya változik (a fizika/ütközés-próbák is elfordulnak). A jelenlegi natív motor csak a 'lefelé' (1) orientációt valósítja meg.
-- Nyitott: a 490f pontos jelentése, a 4 jelző forrása (b803..b809 = a 11. entitás-slot fejlécének mezői?), a fizika elforgatása orientációnként (7e00 ágak 8029 stb.), animációk. Ez a legnagyobb még hiányzó játékmechanika.
-
-## 36. [0x558d] = SZŐRMÓK-TÍPUS (1..4) - JAVÍTÁS a 35. fejezethez ✔
-- NEM fal-mászás: az 1000:5f5a a SZŐRMÓK-TÍPUS VÁLTÁSA. A 4 szőrmó különböző színű: f393/f40c a VGA-paletta 5. bejegyzését (a test színe) állítja a 2353:01e8 + típus*3 RGB-táblából (6 bites; a [0xb920] jelző a fényerőt felezi/duplázza). A tábla a fájlban nulla, futásidőben töltődik (még nem találtam meg a forrását) -> a színek a natív motorban TIPP (sárga, piros, zöld, kék).
-- Pályánként elérhető típusok: raw[25198..25205] 4 db u16 = [b803]=4-es típus, [b805]=3-as, [b807]=2-es, [b809]=1-es (1 = elérhető). Gyakori: (1,1,1,1) 43 pálya (mind a 4), (0,1,0,0)=3-as, (0,0,0,1)=csak 1-es (pl. 1. és 2. pálya) stb.
-- Kezdő típus (1000:edfe..ee63): a jelenlegi marad, ha elérhető; különben az első elérhető 1,2,3,4 sorrendben. A játék elején [558d]=1 (494c).
-- Váltás (5f5a): állva (vx=vy=0, talajon, nincs animáció/halál/lövés), LE gomb nyomva + BAL él: hang 4, típus -1 (4->3->2->1->4, csak az elérhetők); JOBB él: +1 (1->2->3->4->1). A [490f] zónák (raw[7998..8038) és raw[25378..25418) 5-5 téglalap) megtiltják a váltást (ha benne áll és a [b8e9]-küszöb nem engedi) - pontos feltétel nyitott.
-- ÉRTÉKES KÖVETKEZMÉNY: LŐNI CSAK A 4-ES TÍPUS tud (1000:45d8 `[558d]==4`, és az elérhetőség jelzőjének [b803]==1 ellenőrzése). A 1-es típusnál a TŰZ gomb a mozgást tiltja (7846: `[558d]==1 && [26e8]` -> kihagyja a vízszintes gyorsítást = "megáll/kapaszkodik"). A többi típus képességei (5a36 = 2-es, 59b5 = 1-es, ce9e/def8 = 3-as, 89fa:007f/01dc.. stb.) még nincsenek megfejtve.
-- Ellenségek sebezhetősége: az entitás veszély-bájtjának bitjei (1,2,4,8) <-> típus (4,1,3,2) vagy 1..4 szerint (6768..6792): az adott típus csak akkor sérül, ha a megfelelő bit be van állítva.
-- Natív motor: típus-váltás (S/Le + Bal/Jobb), lövés csak a 4-es típussal, test-szín (tipp) a 5. paletta-indexen.
-
-## 37. SZŐRMÓK-TÍPUSOK KÉPESSÉGEI (javítja a 36. fejezet lövés-állítását) ✔ részben
-- 1-es típus (1000:59b5, feltétel [b809]==1): TÖLTÖTT LÖVÉS: TŰZ nyomva -> [0x2205]=1, [0x1897]=0, hang 0x13; minden képkockán [1897]++ (max 12); elengedéskor 2428 -> lövedék (7 px/kk), a sebzés = töltés (0..12). Töltés közben a játékos nem gyorsít/ugrik (1000:7846: `[558d]==1 && [26e8]` -> kihagyja a bemenet-blokkot; gravitáció marad).
-- 2-es típus (1000:5a36, [b807]==1): ÁSÓ: a TŰZ lenyomásakor hang 14 (0xe); célpont: bal gomb -> (x-15,y), jobb -> (x+15,y), különben (x, y+15) (alsó határra szorítva); animáció [2094]=0x55/0x54/0x53; a célcsempén 5b16: ha sor(AH)>=3 vagy oszlop(AL)==0 -> semmi; sor==2 -> a csempe eltűnik (0,0), [189f]=600 (újranövés-időzítő?), különben sor+1 (repedezés: 0->1->2->eltűnik); 5b56 újrarajzolja.
-- 3-as típus (1000:ce6d, [b805]==1): KILÖVÉS / KAPASZKODÁS: TŰZ lenyomásakor ha talajon áll és a (x+9 ill. x-9, y) pontban 765b szilárd entitás van, aminek az alrekord +6 mezője 0 -> RÁKAPASZKODIK ([208e]=1, [2078/7a]=az entitás pontja, hang 0x11); egyébként (d080..d1fd) nyomás/szög szerinti PARABOLA-KILÖVÉS ([2066] szög a bal/jobb gombbal, sin/cos tábla d25e/d27f, [2064] erő, hang 0x10/0x0f). Részletesen nincs megfejtve.
-- 4-es típus (1000:45c8, [b803]==1, [26e8]==1, nincs állapot-zavar): fegyver-entitás készlet (DS:0xc445 lista, rekordok +0xc==0 = szabad; dbde hívás; hang 0x16/0x15; a [2094] animáció-kockától függő kilövési pont-táblák 0x1c97..0x1cb7). Valószínűleg tűzgolyó/dobott tárgy. Nincs megfejtve.
-- Natív motor: 1-es töltött lövés, 2-es ásás, 3-as kampó (39.), 4-es láng (40. fejezet) megvalósítva.
-
-## 38. MINŐSÉGELLENŐRZÉS (natív motor, mind a 166 pálya, 300 képkocka/pálya)
-- Futtatás: minden pálya betöltődik, nincs összeomlás. 30 pályán a játékos meghalt 300 képkockán belül (vártnak tűnik: ellenségek/veszély a kezdőpont közelében, a bot nem mozog); 2 pályán (12, 46) hiba: a játékos a pálya felső szélén (y<0) kirepült (minden 'szilárd' a határon kívül -> a vízszintes kitoló ciklus 16x32 fixpontot rúgott) és a negatív csempe-indexek 'felvételeket' generáltak.
-- Javítás: a játékos középpontja a pályán belül marad (x: 8..w*16-8, y>=8); 12 és 46 rendben. A 12. pálya kezdőpontja (0,0): a játékos a bal felső sarokból esik be. A 12. pálya alján 1 px magas FELFELÉ ható szél-zónák (flags=10 -> irány 2) vannak: a gödrökből kifújják a játékost.
-- Megjegyzés: a [0x558d]-típus kezdőértéke és a pálya-indulási animáció (6-os állapot) még nincs a motorban.
-
-## 39. 3-AS TÍPUS: KAMPÓ / INGA (1000:ce6d, 7092, 70f0, 7149, 79c6) ✔ natívban megvalósítva
-- Állapotok: [208c] 0 nincs, 1 = inga (kampó talált), 3 = vége; [208e]=1 oldalsó "kötél" egy álló szilárd entitásra. Indítás: típus 3, [b805]==1, TŰZ ÉLRE ([2205] retesz), [209a]<2.
-- Oldalt rákapaszkodás (cef5..d067): ha talajon áll ([206e]==1) és a (x+9 | x-9, y) pontban szilárd entitás van, amelynek az aktuális alrekord +6 (sebesség) == 0: [208e]=1, hang 0x11. A TŰZ alatt a játékos x-e a horgony ±16 px-én belül marad (6e14), és ha |y - horgony y| > 4 vagy a TŰZ fel: elenged.
-- Különben függőleges SUGÁR a játékos pontjából: y-- pixelenként amíg f78e szilárd; BAL/JOBB nyomva: x∓1 is (átlós), 70 px magasság után egyenesre vált (újraindul); 100 px vagy pályaszél -> mellément (hang 0x0f). Találat: hang 0x10, [208c]=1.
-- Inga-paraméterek (d080): sugár [2064]=[2090]=max(10, ceil(táv)); kezdő szög [2066]=0, bal: +0x1680, jobb: -0x1680 (fél fok * 64 egység; 0x5a00 = 180°; a szög ±0x5a00-ra normalizált); kezdő szögsebesség [208a]=[2088] = (vy*dx - vx*dy)*360/r² (dx,dy = horgony - játékos; a pillanatnyi sebesség érintő összetevője).
-- Táblák: d25e(a)=640*sin(a/2°), d27f(a)=640*cos(a/2°) (a = szög>>6, DS:c4ff / ca9f, 720 szó; d27f a ca9f negáltja). Hely (70f0): x = horgony*32 + r*sin/20, y = horgony*32 + r*cos/20 (a 0 szög = a horgony ALATT).
-- Képkockánként (5552..5584): 77fe erők (gravitáció, bal/jobb gyorsítás, 98% csillapítás; a szögsebesség is x0.98 (talajon 0.95)) -> 7092: a sebességvektor érintő összetevője hozzáadódik a szögsebességhez ([2088]), a sebesség nullázódik -> 79c6: [208a]+=[2088], [2068]=[2066]+[208a] -> 70f0 hely a szögből -> 7b50 fal-ütközés -> 7149: ha a hely ütközés miatt eltért: [208a] = -0.8*[208a] és visszalépés a régi szögre; különben [2066]=[2068]. FEL gomb: sugár-- (min 10), LE: sugár++ (max 100).
-- Elengedés (TŰZ fel, vagy a horgony már nem szilárd; d1b1): v = [208a]*r/232; vx = v*cos/640, vy = -v*sin/640 (1/32 px/kk) -> szabadesés/kilövés.
-- NEM vettem át: a kötél csomópont-listája ([0x1412..], a kötél sarkok köré tekeredése: c7c1/cca6/cc14), a mozgó entitásra akasztott inga (6e5a, 71ec), kampó-animáció ([2094]).
-- Natív motor: `fireHook`, `swingStep` (game.hpp), kötél-vonal a main.cpp-ben; headless teszt: `FURY_HOOK=<elengedés-kocka> fury.exe <dir> <pálya> <kockák> <ppm>` (10. pálya). Az inga csillapodva megáll, az elengedés érintő irányba lő.
-
-## 40. 4-ES TÍPUS: BUBORÉKSUGÁR (a felhasználó szerint buborék, nem tűz: felfelé gyorsuló részecskék) (1000:45c8 spawn, 4772 frissítés, 490f zóna-teszt) ✔ natívban megvalósítva
-- Feltétel: típus 4, [b803]==1, TŰZ nyomva ([26e8]), normál állapot. Minden képkockán egy új részecske kerül a DS:0xc445 mutatólistából egy szabad rekordba (+0xc==0); hang 0x16 (a [13f4] visszaszámláló 5..8 képkockánként).
-- Részecske rekord: +0/+2 pixel x/y, +0x13/+0x15 fél-pixel x/y (a játékos pontja*2), +0xf/+0x11 sebesség. Kezdősebesség = irány-tábla ([2094] animáció-képkockától függ: 1c97..1cb7: (0,0), (0,-17) fel, (25,0) jobb, (-25,0) bal, (0,17) le, átlók (±15,±15)) + véletlen -5..5 érték a c41b táblából (0x9c a lezárás).
-- Képkockánként: vy -= 1 (felfelé gyorsul), vx 0 felé csökken 1-gyel, hely += sebesség, pixel = fél-pixel>>1. f78e szilárd -> a részecske megszűnik (állapot 3). Nincs élettartam: a pálya tetején (y<0 = szilárd) vagy falban ér véget.
-- Ellenség-találat (47d1..48dc): ha az entitás +8 (hp-jelző) != 0, állapota 1..3 és a részecske a [x-3 .. x+szél-9] x [y-3 .. y+mag] dobozban van: hang 0x15, +9 (életerő)--, 0 -> állapot 2 (meghal); +4 != 0 -> villogás (állapot 0xa). A 490f rect-lista ([74d3..]) találata +5 pontot ad ([1eaf]).
-- Natív motor: `flames` (game.hpp), 1 sebzés/részecske, max 24 részecske (a lista mérete nem ismert), irány a FEL/LE/bal/jobb gombokból (az eredeti az animációs képkockából); teszt: `FURY_FLAME=1 fury.exe <dir> <pálya> <kockák> <ppm>`. A c41b tábla első 40 bájtját ciklikusan használom.
-
-## 41. VESZÉLY-BITEK ÉS ABLAK NÉLKÜLI TESZT
-- Javítás (36. fejezet tévedése): az entitás veszély-bájtjának (+1) bitjei azt adják meg, MELYIK szőrmók-típust öli az érintés (1000:6768..6792): típus 1 -> 0x2, 2 -> 0x8, 3 -> 0x4, 4 -> 0x1 (15 = mindet, 13 = az 1-es kivételével). Nem az ellenség sebezhetősége. Natívban: `dangerBit()`. Nem vettem át a [SI+0x34] != 0 feltételt (jelentése ismeretlen).
-- 4-es típus: a felhasználó szerint BUBORÉK (a felfelé gyorsuló részecske ezt támasztja alá), a rajz buborék lett.
-- Headless mód (argc>4): SDL dummy video/audio, szoftveres render, nincs 60 fps korlát: mind a 166 pálya 300 képkockával ~60 mp alatt, ablak nélkül.
-
-## 42. FIZIKA-ELLENŐRZÉS AZ EMULÁTOR DEMÓJÁVAL (részleges)
-- Eszközök: emu\probe16.py (IRQ-mintavétel a demó alatt -> emu\demo_trace.txt), emu\probe17.py (kód-horog az 1000:5587-nél: csak 56 találat, a demó más hurkot használ), emu\cmp.py. A natív motorban `FURY_REPLAY=<fájl>` (soronként: bal jobb fel le tűz) + `FURY_REPLAY_START=<xf>,<yf>` visszajátssza a bemenetet és kiírja a helyzetet (R<kocka> xf yf vx vy).
-- EGYEZIK: a talajon álló vízszintes gyorsulás: vx = trunc((vx+9)*95/100) -> 8,16,23,30,37,43,49,55,60,65,70 pontosan az emulátor [2060] sorozata (a demó 95%-os csillapítást használ talajon).
-- NEM sikerült: teljes pálya-pálya összevetés. A demó mintái a pálya-bevezető (állapot 5, y csökken 32/IRQ) és félkész képkockák zaját tartalmazzák, ugrás (FEL) nincs a demóban. Következő lépés lehetne: a demó képkocka-hurkának pontos címe, vagy saját bemenet beadása az emulátorban (port 0x60 / [1f91..1f97] írása).
-- Függőleges mérés (probe18/19/20): a 77fe/5587 kód-horog csak az első 56 hívást fogja meg (a kód a helyén van, lin 0x177fe, de a futás nagy része az 89fa szegmensben megy). Az IRQ-mintavétellel beadott ugrás a pálya-bevezetőbe esett (y -32/IRQ, vy=0), ezért NEM mér fizikát. A függőleges szabályok a 77fe szétszerelésből egyeznek a motorral (gravitáció +8 levegőben, ugrás vy=-|vy|-0x5a, 95%/98% csillapítás, vy határ +0xd0/-0xb0); eltérés: [140e]!=0 esetén az ugrás fix -0xba (0xff46), és [557d]!=0 módosít (+0x43 / csillapítás 98%) - a natívban nincs.
-- [140e] és [557d]: a szétszerelt kódban CSAK nullázás van (1000:055d, 1000:efdf), semmi nem állítja be -> gyakorlatilag mindig 0 (kikapcsolt opció/csalás); a natív motorból helyesen hiányzik. A fizikai eltérés-lista ezzel lezárva.
-
-## 43. MENÜ ÉS PÁLYAVÁLASZTÓ (natív motor) ✔
-- Folyamat: CÍMKÉPERNYŐ (PIC\CHOOSE.LBM, a négy szőrmók: sárga, piros, zöld, kék - ez megerősíti a típus-színek tippjét, a típus-szín hozzárendelés még tipp) -> VILÁGTÉRKÉP (PIC\PLANET.LBM, 9 jelölő, nyilak + Enter) -> PÁLYALISTA (PIC\INTER.LBM fatábla, 5 oszlop, Enter indít) -> játék. Játék közben Esc = vissza a listára; a pálya teljesítése után a csoport következő pályája jön, a csoport végén a térkép.
-- Pálya-csoportok (a DATAnn.BIN sorszámából): 1-10, 11-20, 21-30, 31-40, 41-50, 51-60, 61-70, 71-80, 81-92 (9 világ) + BÓNUSZ: a 100+csoport*10 sorozat (100-109, 110-117, 120-129, 130-137, 141-149, 151-153, 161-165). A pálya "világ" mezője (7960) a DECOR/SPR készletet adja, NEM a csoportot (pl. 11-20 -> világ 2, 31-40 -> világ 1).
-- Az eredeti térkép-találati pontokat/feloldási logikát ([558f], választó-képernyő) nem fejtettem meg: a jelölők helye tipp, minden pálya azonnal elérhető; a teljesített pályák csillaggal jelölve (csak az adott futás alatt).
-- Menü-betűk: 5x7 saját bitmap betűkészlet (a PIC\FONT.LBM-et nem használom). Teszt: FURY_SCENE=0/1/2 (cím/térkép/lista) + headless képmentés.
-
-## 44. ZENE: OPL-NAPLÓZÁS AZ EMULÁTORBÓL (részleges)
-- KMD fejléc (FIN.KMD alapján): [0]=hangszínek száma (9), [1]=sorrendlista hossza+1, [2]=0x7f, majd a sorrendlista 0x83-ig; hangszínrekord 28 bájt (7 bájt paraméter + ~13-15 bájt név + OPL-paraméterek: AR/DR, SL/RR, hullámforma, visszacsatolás). A minta/esemény-formátum NINCS megfejtve.
-- A játék időzítője: PIT osztó 0x5d37 = 50 Hz (1000:0900). A játék a 0x388/0x389 portokra ír (AdLib), státusz-olvasással (0xC0) detektál.
-- emu\probe21.py naplózza az OPL-írásokat (emu\opl_log.txt): 15484 írás, 783 hangbekapcsolás (B0..B8, bit5) -> a hangok SORRENDJE és a hangszín-beállítások kinyerhetők. AZ IDŐZÍTÉS NEM HASZNÁLHATÓ: az emulátor IRQ-ütemezése (120 utasításonként) nem valós idejű, a hangok közti távolságok (1764, 802, 957 tick...) nem zenei arányúak. Teendő: a zenelejátszó időalapjának megfejtése (ki hívja, milyen tick-osztóval) vagy valós idejű IRQ-modell.
-
-## 45. KÉPKOCKASZÁM: ~35 kocka/mp (javítja a korábbi 30-at)
-- 1000:fb04 (képkocka-sync): vár, amíg a számláló [2353:017a] >= 0xc8 (200) ÉS [017a] mod 0x72 (114) == 0x6d (109) -> a következő ilyen érték 223. A 114 tick a 70 Hz-es VGA-visszafutás (a számláló az 1000:0900-as PIT-osztó/hang-megszakítás ütemében lép: ~8000 Hz / 114 = 70,2 Hz). 223 tick = ~1,96 visszafutás -> a játék ~35 kocka/mp-en fut (70/2). A natív motor FPS-e 35-re állítva (30 volt, tipp).
-- Bizonytalan: a számláló pontos nullázási helye és a tick-frekvencia (8000 Hz a 0x1f40-ből következtetve, nem igazolva).
-
-## 46. HALADÁS MENTÉSE
-- A teljesített pályák a futtatható melletti `native\build\progress.txt`-be kerülnek (soronként egy pályaszám), induláskor betöltődnek; a térképen/listán csillag jelzi őket. Csak a pálya-teljesítések (nincs élet/érme/ellenőrzőpont mentés). Headless módban nem ment.
-
-## 47. KAMERA (1000:e9c0, e96a) ✔
-- Cél (bal-felső sarok) = játékos - (152, 92) (a játékos dobozának bal-felső sarkára számolva; közép-pontra: x-160, y-100). Mozgás képkockánként: d = cél - kamera; 8 küszöb (10, 25, 50, 75, 80, 85, 90, 95): ahányat |d| meghalad, annyi képpontot lép a cél felé (holtsáv +-10, max 8 px/kocka). Utána a pálya méretére vágva ([0 .. szél-320], [0 .. mag-200]); a képernyőnél kisebb pálya 0-n marad. Induláskor a kamera a célra ugrik.
-- Natívban: main.cpp `follow()`; nagy ugrásnál (teleport, halál utáni újraéledés, >100 px) a kamera a célra ugrik (ez tipp).
-
-## 48. JÁTÉKOS-ANIMÁCIÓ (az eredeti állapotgépéből) ✔
-- A [2094] állapot a DS:28f0:0 függvénytáblára mutat (90 bejegyzés; a rutinok NEM voltak a Ghidra-listában, az emulátor memóriájából olvastam ki: emu\probe23.py, emu\seg1000.bin, emu\disasm16.py). Az 1000:8318 a sprite-címet számolja: v = [2096]*3 + [2190]; a lap-koordináta x = ((v % 0x500)/3)*16, y = (v / 0x500)*16 (40 bájt/sor, 16 sor = 0x280 egység); a maszk 16 sorral FÖLÖTT.
-- Fő pózok (SPR00 lap, x,y): ÁLLVA (144,80) [0x191b], JOBBRA MENVE (176,80) [0x1921, állapot 0xd], BALRA MENVE (192,80) [0x1924, állapot 0x17], fordulás (128,80) és (160,80) [0x1918, 0x191e], gyors zuhanás (192,0) [állapot 0x26]. NINCS gurulás/forgás: járás közben egyetlen póz látszik (a szem a mozgás irányába néz); az ugrás/egyéb állapotok további képkockáit (pl. 0x1e: (0,96),(0,128)) nem vettem át.
-- A korábbi natív rajz (x = px/4 % 12 oszlopos forgás) tévedés volt. Javítva a main.cpp-ben.
-- Nyitott: a 'pók' az 1. pálya elején (3-as entitás, 64,134, mozgástípus 3 = vízszintes követés): lehet, hogy a követést valami feltétel vezérli (nem találtam), vagy a játékos póza téveszthette meg a felhasználót.
-- Javítás a 48. fejezethez: a számolt lap-y NEM közvetlenül a sprite sora: a sprite-sorok 32 képpontonként vannak, a MASZK 16 sorral ALATTUK; a számolt y (pl. 80) a maszk-sorra esik, a sprite = y-16 (64). A (192,0) zuhanás-póz y-ja külön eset (0). Első változatban fehér töredékek látszottak (a maszkot rajzoltam).
-- A 3-as entitás az 1. pályán (pók, mozgástípus 3, danger 0, hp 0) a kezdőhely mellett lebeg és vízszintesen követi a játékost: ártalmatlan (danger 0); a motor az adatot követi, az eredeti viselkedés nem igazolt.
-
-## 49. ÖSSZEVETÉS AZ EREDETI KÉPERNYŐKÉPPEL (a felhasználó DOSBox-képe, 1. pálya)
-- Játéktér: 320x176, alatta 24 soros zöld ÁLLAPOTSOR (4 szőrmók-ikon a kijelölttel, óra + idő (4:57), érme-gyűrű 00, szív 05). A kamera ezért 176 magas nézettel számol (cél = játékos-doboz teteje - 92 -> a játékos a nézet közepe alatt ~12 px-szel). Natívban: VH=176, állapotsor (típusok, érme, élet; az IDŐZÍTŐ még hiányzik - a szabálya ismeretlen).
-- Lap-sor számítás JAVÍTVA: lap-y = (VRAM-sor + 80) mod 256 (a SPR00 lap a VRAM 176. sorától kezdődik); sprite-sorok 32 px-enként, maszk 16 sorral alatta. Pózok: állva (144,160) [elöl néző mosolygó golyó, lábakkal], jobbra (176,160), balra (192,160). Az üresjárati animáció (állapot 0xb: VRAM (0..80,176) = lap (0..80,0): a golyó szeme jobbra néz) még nincs a motorban - az eredeti képernyőkép ilyen kockát mutat.
-- Entitások KEZDŐ alrekordja: +0x56 (nem mindig 0): az 1. pálya 3-as entitása az 1-es alrekorddal indul (nem látszik a pók), a 6/7/9-es a 9-essel. Natívban javítva (EntityDef.cur0). A 'pók' tehát nem az indulókép része volt.
-- A mutató KÉZ (az 1. pálya elején a játékos felett, jobbra mutat) nem pálya-entitás: a FONT.LBM mutató-kéz sprite-jai (a játék rajzolja, útmutató). Még nincs a motorban.
-
-## 50. JÁRÁS-ANIMÁCIÓ (állapotgép-lánc) - részlegesen
-- Az állapotok MINDEN képkockán átváltanak egymásba, amíg a gomb nyomva: jobbra 0xd (p=0x1921, lap x=176) -> 0xa (p=0x1918, x=128) -> 0xd ...; balra 0x17 (p=0x1924, x=192) <-> 0x14 (p=0x191e, x=160); elengedéskor 0xb (gurulás/üresjárat), majd állapot 0 (állva, x=144). Natívban: a két póz váltakozik képkockánként (lap-sor 160).
-- Állapot 0xb (1000:a022): a [2098] gyűjti a vx-et (+0x20, ha jobb gomb), 0x80-onként a [2096] képkocka 8-asával lép -> SEBESSÉGFÜGGŐ gurulás-animáció; p=0 (falnak nyomva: p=0x3700 = lap-sor 0, a golyó szeme jobbra néz). A p=0 lap-sora BIZONYTALAN (a lap-sor leképezés (y+80) mod 256 a y=0 sorra maszk-sort ad) - nincs a motorban.
-
-## 51. ÁLLAPOTSOR AZ EREDETI KÉPLAPBÓL (SPR99.LBM)
-- SPR99.LBM = HUD-készlet: 4 szőrmók-ikon (x=8,24,40,56; y=64; barna, piros, zöld, kék = 1..4. típus; a maszk 16 sorral alatta), a kijelölt típus keretes változata (x=16*k, y=96), óra (80,64), érme-gyűrű (140,64), szív (168,64), számjegyek (194+8k, ~98) és egyéb effekt-sprite-ok (szikra, lövedék-csóva). Nem elérhető típus: fekete sziluett.
-- Kép szerinti elrendezés (320 px széles játékhoz): ikonok x=24,41,57,74; óra x=134; idő x=154; érme x=234, szám x=254; szív x=266, szám x=285; a sor y=176..199.
-- IDŐZÍTŐ: a képernyőképen 4:57 az indulás után pár másodperccel -> VISSZASZÁMLÁLÁS 5:00-ról (tipp: a pályánkénti időkeret ismeretlen, a 0:00 elérésének hatása nincs megvalósítva). A típus-színek (sárga, piros, zöld, kék a CHOOSE.LBM szerint) az ikonok sorrendjével (barna, piros, zöld, kék) egyeznek.
-
-## 52. TÍPUS 2 ENTITÁSOK = 'A' LAP (SPRnnA.LBM)
-- A pálya-entitások lapja típustól függ: 2-es típus (danger 0: dísz/ártalmatlan) a SPR{világ+1}A lapról rajzolódik, az 1-es a SPR{..}B lapról (a 0-ás típus eddig B; nem ellenőrzött). 1. pálya: a 0/1-es entitás a száraz ág (A lap (80,160)), a 3-as entitás sub0 keret (72,64)-(103,87) az A lapon a MUTATÓ KÉZ (a B lapon pók volt - ez a 'pók' félreértés oka).
-- Nyitott: a mutató kéz a képernyőképen a játékos felett (~-32 px) követi a játékost, a pálya-adat szerinti y (134) ennél 24-gyel lejjebb van, és a kezdő alrekord (+0x56 = 1) kerete (-1,72,79,119) nem kéz - az indulási alrekord/pozíció értelmezése még hibás: a kéz most nem látszik.
-- 52. folyt.: az 1. pálya 3-as entitás alrekord-1/2 kerete nem érvényes kép (x0=-1 / 40x48 tárgy messze jobbra), ezért az érvénytelen kezdő keretű entitás a 0. alrekorddal indul (natív: EntityDef.cur0 csak érvényes keret esetén). Eredmény: a MUTATÓ KÉZ (A lap (72,64)) látszik, követi a játékost vízszintesen és kb. a képernyőképen látott magasságban lebeg (~105 vs 110).
-
-## 53. FONTOS: a felhasználó referencia-képernyőképe az AMIGA verzióból volt
-- A 48-52. fejezet összevetései (HUD, száraz ágak száma, mutató kéz, szőrmók-póz) az Amiga kiadás képén alapultak; a DOS adatok (amit a motor olvas) ettől eltérhetnek. Az Amiga-kép megegyezése nem cél önmagában: eltérés (pl. 1 vs 2 ág) NEM feltétlenül hiba. Pontos DOS-referenciához DOSBox-képernyőkép kell.
-
-## 54. DOS-REFERENCIAKÉP (squakbert, 1. pálya) - ez MÁR DOS
-- Az állapotjelző NEM zöld sáv: a teljes 320x200-as játéktérre van ráfestve alul, átlátszó háttérrel (ikonok x=8,25,42,58; óra x=144; idő x=160; gyűrű x=249/szám 265; szív x=280/szám 296; y=184). A 53. fejezet Amiga-megállapításai közül ez a HUD-sor érvénytelen; a VH=200 visszaállítva, a zöld sáv törölve.
-- 1. pálya: HÁROM száraz ág (0/1/2-es entitás), a mutató kéz követ. Lap-választás: 2-es típus az A lapról, egyébként a B lapról, ha annak téglalapja üres, akkor az A lapról (az 1. pálya 2-es entitása típus 1 és az A lapon van).
-- Lap-ellenőrzés (emu\sheetcheck.py, mind a 166 pálya, az entitások első alrekordja): a keretek többségénél MINDKÉT lapon van tartalom (A+B: ~600 db), így a lap-választás a típusból nem dönthető el biztosan; csak ~54 entitásnak üres mindkét lapon a kerete (érvénytelen, x0=-1). A 'típus 2 -> A, különben B (üres B esetén A)' szabály az 1. pályán és a DATA53 ellenfeleken igazolt; más világokban ellenőrzendő.
-- Javítások (felhasználói jelzés): az érme-gyűrű képe elcsúszott (a mellette lévő '00' címke széle belelógott) -> x=138, szélesség 14. A MUTATÓ KÉZ egy idő után eltűnik (tipp: 525 képkocka ~15 mp; a valódi feltétel ismeretlen: lehet időzítő vagy a játékos haladása).
-- A mutató kéz eltűnése (felhasználói leírás): villog, majd folyamatosan látszik, majd újra villog és úgy tűnik el. Natív: 525. kocka után 30 kocka villog (3-onként), 30 folyamatos, 30 villog, majd eltűnik. A kezdő időpont és a hossz becslés.
-
-## 55. ENTITÁS-ÉLETCIKLUS (1000:2fc9 és környéke) - részleges
-- [+0xc] állapot: 1 = AKTÍV (a 32cf ágon fut: sprite-frissítés, mozgás 3e6a, szilárd-logika 3b16/3d8b, útpont-érkezés 4036, 361e, 33a5); 2..3 = ALVÓ: a belépési zóna ([+0x10..+0x16] játékos-téglalap, [+0x18..+0x1e] alternatív zóna, [+0x20..+0x28] másik entitás-pozíció alapú ébresztés) beléptetésekor újraindul: pozíció := 0. alrekord útpontja, [+0x56]=0, számlálók nullázva, állapot=1; >=4 kikapcsolt. 33a5: ha az entitás alja >= [0x2198] (pálya alja), állapot=2. Az útpontra érkezésnél (4036..): ha az új alrekord [+0x36] bájtja != 0 -> állapot 2.
-- 1. pálya 3-as entitás (mutató kéz): 0. alrekord (64,134), mozgástípus 3 (vízszintes követés, speed 5); 1. alrekord (344,134), mtype 5, a keret első szava -1 (érvénytelen); 2. alrekord (1072,128) mtype 0, keret (40,72,79,119). A kéz eltűnésének/villogásának oka NEM azonosított (nem a pálya alja, nincs zóna).
-
-## 56. TELJES ANIMÁCIÓS ÁLLAPOTGÉP (1000:9c0f..b56b) ✔ részben natívban
-- HELYES lap-leképezés (javítja a 48/50. fejezetet): p = [2190]+3*[2096]; lap-x = ((p%0x500)/3)*16, lap-y = (p/0x500)*32 (a 0x500 egység 32 lap-sor: sprite+maszk pár; a maszk 16 sorral alatta); p>=0x4ec0: második bank, lap-y = 480 + ((p-0x4ec0)/0x500)*32 (a piros elválasztó sáv a lapon).
-- Állapotok és pózok: 0 állva (144,160); 0xd (176,160) -> 0xa (128,160) -> 0xb gurulás jobbra (0,0)+16*k (k: a [2098] gyűjti vx-et (+0x20 ha jobb gomb), 0x80-onként +1, 8 kép); balra: 0x17 (192,160) -> 0x14 (160,160) -> 0x15 gurulás balra (0,32)+16*k; megálláskor visszafelé 0xb -> 0xa -> 0xd -> 0 (FORDULÁS ill. kifutás); 0x26 esés (192,0): ha vy>=0x80 -> 0x23 (128,128), ha talaj -> 0, ha vx>=0x10 -> 0x1f (levegő jobbra, (0,64)+16*k), vx<=-0x10 -> 0x20 ((0,96)+16*k); talajra érve 0x1f -> 0xb, 0x20 -> 0x15; 0x1e lengés (208c): (0,192)/(0,256)+16*k (k 0..11 a szögtől); 0x28 sebzés/ütés (192,0); 0x1: hosszú várakozás (60 kocka után) véletlen üresjárati animációk (nincs átvéve); 0x58/0x59: lövés-pózok (nincs átvéve).
-- Natívban: S_IDLE/S_A/S_B/S_D/S_L14/S_L15/S_L17/S_FALL/S_AIRR/S_AIRL/S_LAND/S_SWING (main.cpp). A bal/jobb átmenet-feltételek a jobb oldali kódból tükrözve (a bal oldali ág tükörképe).
-- A MUTATÓ KÉZ eltűnése HELYZETHEZ kötött (felhasználó): natív: ha a játékos x-e eléri a 2. útpont x-ét - 16 (1. pálya: 344-16), a kéz villog (30 kocka), folyamatosan látszik (30), újra villog (30), majd eltűnik. A pontos küszöb tipp (az útpont-adatból származtatva); az idő-alapú változat törölve.
-- A MUTATÓ KÉZ (újabb felhasználói leírás): MINDIG villog (4 kockánként vált), és az első kő (kő-ív) előtt tűnik el: natív: játékos x >= 140 -> eltűnik. A küszöb becslés (az ív az x~150..215 sávban van).
-
-## 57. 1-ES TÍPUS: TÖLTÖTT LÖVÉS - KINÉZET ÉS POZOK (1000:2746, 85c5, 8656)
-- Lövedék-sprite (2746): SPR99.LBM, méret = sebzés>>2 (0..3, 8 soronként): jobbra (8, 32+8k), balra (256, 19+8k), 24x8 px, a maszk 24 px-szel JOBBRA a sprite-tól. A farok a mozgás mögött van.
-- Töltő/lövő pózok (SPR00): a földi és levegő-jobb/bal állapotokból (9c94, 9e17.. stb.) TŰZ nyomva + 1-es típus -> 0x59 (jobbra néz) / 0x58 (balra). Töltés közben: [1897]<4 -> jobbra (128,448), balra (192,448); >=4 -> jobbra (112,448), balra (176,448).
-- Elengedés: a póz +3 cellaindex/kocka lépked: jobbra 112,128,144,160 (y=448), balra (176,448),(192,448),(176,512),(192,512); az utolsó póz 8 kockáig marad, utána jobbra 0xa (A), balra 0x14. Közben újra TŰZ -> vissza a töltő pózra.
-- Natív: main.cpp S_CHG / S_REL állapotok, a lövedék a fenti rajzoló. Teszt: FURY_SHOT=<elengedés kockája> fury.exe <mappa> 1 <kockák> out.ppm
-
-## 58. ÜRESJÁRATI ANIMÁCIÓK (állapot 1, 1000:8710) ✔ emulátorral kimérve
-- Belépés (0-s állapot, 9c4c): vx=vy=0, talaj a láb alatt (f78e az y+8 ponton) -> [513d]++; 60 kocka után állapot 1. Kilépés: mozgás, levegő vagy TŰZ -> 0.
-- Állapot 1: [2098]++; 60 kockáig alap póz (144,160), közben [18a3] = álvéletlen (szinusztábla, pozíció) mod 9 (3-as típusnál mod 10); utána a [18a3] változat lejátszása, végén [2098]=0 (újra 60 kocka várakozás).
-- A változatokat az emu\probe25.py közvetlenül hívja (875c) típusonként; kimenet: emu\idle_anim.txt -> native\src\idle_anim.hpp (x, y, kockaszám). 4-es típus 0/1/3/8. változata azonnal véget ér (más feltételhez kötött: [1899]/[189b]).
-- JAVÍTÁS: a 2. lapbank (p >= 0x4ec0) valódi y-ja 504 + 32*lap (nem 480+): a 0x4ec0 nem laphatár (15,75 lap = +24 sor). A balra lövés pózai ezért (176/192, 536).
-- A 2-es típus változata (192,416) 6 kocka, majd (16,448) tartósan (a mérés 400 kockánál vágott).
-
-## 59. UGRÁS - EMULÁTORRAL ELLENŐRIZVE (emu\probe26.py) ✔
-- Az eredeti 1000:77fe közvetlen hívása kockánként (talajról, FEL az 1. kockán): vy = -85,-75,-65,-55,-46,-37,-28,-19,-10,-1, majd +6,+13,..,+72. Csúcs 421 egység = 13,16 px, 10 kocka fel, ~21 kocka a földet érésig.
-- A natív motor (FURY_JUMP teszt) kockára ugyanezt adja (yf 5360 -> 4939 = 421).
-- [0x140e] (fix -0xba ugrás) írása az EXE-ben csak nullázás (0x055d) -> ez az ág sosem él; [557d] korábban is mindig 0.
-
-## 60. IDŐKORLÁT (1000:2825, 28bd, 2dd5) ✔
-- Számláló [b8eb] = a pályafájl (kicsomagolva) 25430. bájtja (DS-bázis: 0xb803 - 25198). A főciklus (1000:066d) kockánként hívja: -1. Kijelzés: mp = t/30 (perc = mp/60), 35 kockánként frissül, tehát a játékórája ~17%-kal gyorsabb a valós időnél.
-- Értékek: 1. pálya 9028 (5:00), sok pálya 9602 (5:20) / 9002 / 9572; legrövidebb 222 (0:07), leghosszabb 18028 (10:00).
-- t/35 <= 9 és t%35==0 -> hang 24 (figyelmeztető ketyegés). t < 0x134 -> forgó óra (SPR99 (208 + 16*((t%28)/4), 64), páratlan kockákban rajzol). t < 300 -> az idő villog ((t/15) páros: rejtve).
-- t == 0 és állapot 5 -> [1fb9] = 0xc (vagy 0xd, ha [5225]) = lejárt. Natív: halál + teljes idő újra (a 0xc pontos következménye nincs megfejtve).
-- Időbónusz: a (0,3) gyűjthető csempe [b8eb] += 900 (= +30 kijelzett mp).
-- HUD számjegyek: SPR99 (192 + 8d, 96), 8x16, maszk 16 sorral alatta (fekete körvonal).
-
-## 61. LEJÁRT IDŐ ÉS BÓNUSZPÁLYÁK ([5225] mélység) - részben
-- Lejárt idő: [1fb9]=0xc (fő pálya) vagy 0xd (ha [5225]!=0, azaz bónuszpályán vagyunk). Mindkettő 0x3f (63) kockát vár, a játékos áll (vx=vy=0). 0xc után 6ceb: élet nincs -> játék vége (6d79); különben újratöltés (5db). 0xd után 6d43: [5225]--, a szülő pálya állapota visszatöltődik ideiglenes fájlból (e90a: 0x63b6 bájt a DS:558d-től, utána törli) -> folytatás a szülő pályán.
-- [5225] = bónuszpálya-mélység; e7c7 növeli (állapot 0xa vége, e79a: a jelenlegi pálya állapota fájlba (e8d5), majd a [558f] célpálya betöltése).
-- A bit15-ös portál (1000:68ec): első érintéskor [5227] = jelenlegi pálya, [558f] = cél & 0x7fff, újraéledési pont = a b923+4i táblából (ha nem -1), különben a ráigazított pozíció. Ha a b937+2i szó (fájl: 25506+2i) != 0 -> állapot 0xa (0x3f kocka), utána ÁTLÉPÉS a célpályára (bónusz); különben csak ellenőrzőpont ([1fbf]=0xa). Nem nulla jelző csak 6 portálon: 62. pálya (-> 160/161/162) és 81/183/285 (-> 84). A többi bit15-ös portál célja (100+) ellenőrzőpont-ként viselkedik; hogy a [558f] átírása mire hat (pl. halál utáni újratöltés), nincs megfejtve.
-- Natív: lejárt idő = 63 kocka várakozás bemenet nélkül, majd halál (élet -1) és teljes idő. Bónusz-átlépés még nincs.
-- MEGVALÓSÍTVA (natív): bónusz-portál (jelző != 0) -> 63 kocka várakozás (fizika áll) -> a szülő Game-állapot verembe (main.cpp `parents`), a célpálya betöltése (érme/élet/típus megmarad). Bónuszban kijárat-portál (0xe) vagy lejárt idő (0xd) -> 63 kocka -> a szülő visszaállítása, újraéledés a portálhoz tartozó ponton (b923 tábla / igazított pozíció). Teszt: FURY_TP=968,200 FURY_TP2=144,16 fury.exe <mappa> 62 300 out.ppm (62 -> 162 -> vissza 62, (576,151)).
-- JAVÍTÁS: kezdő/újraéledési pozíció az eredeti szerint (1000:eda8): [2070] = (x+16)<<5, [2072] = (y+16)<<5 (a játékos doboz bal felső sarka (x+8, y+8)). Korábban 8 px-szel balra és 16 px-szel feljebb volt -> a 162. pálya kezdőpontja a kijárat-portálba lógott. 181 pálya ablak nélkül hibátlanul fut.
-
-## 62. MINDEN bit15-ÖS PORTÁL BÓNUSZ-BEJÁRAT (javítás a 61. ponthoz) ✔
-- 697b ág (jelző == 0): [1fbf]=0xa -> 49e8: hang 8 + a játékos szétrobban részecskékre (4a27: 177 részecske a 0x365a szegmens (dx,dy) pályáin, amíg mind y<0), utána [1fb9]=0xa, 0x3f kocka -> e79a: a szülő mentése, a [558f] célpálya betöltése. A látogatott jelző marad (egyszeri bejárat). Jelző != 0: azonnal 0xa, a jelző törlődik (újra bejárható).
-- Tehát NINCSENEK "ellenőrzőpontok": a 77 bit15-ös portál mind bónuszpályára visz; a visszatérési pont (b923 tábla vagy igazított pozíció) a [74af] (kezdőpozíció) felülírása a szülő mentett állapotában.
-- Fájlnév: DATA([558f]+1) (1000:1e56). A kijárat-portál célja is [558f] = a KÖVETKEZŐ pálya indexe (fájl +1); <= 80 -> világtérkép + mentés (20e4 tábla), > 80 -> közvetlen betöltés.
-- Natív: jelző 0 -> 63+40 kocka várakozás + hang 8 (a részecske-animáció hiányzik), jelző != 0 -> 63 kocka. Teszt: FURY_TP=1240,152 fury.exe <mappa> 2 200 -> DATA101.
-
-## 63. SZÉTROBBANÁS (1000:4a27) - RÉSZBEN FEJTVE, NINCS NATÍVBAN
-- Részecske-tábla: 0x2a0c, 177 (0xb1) rekord, 10 bájtosak: [+0] x, [+2] y (szó), [+8] mozgás-jelző (bájt), [+9] állapot (0 = nem mozog/kész, !=0 = mozog; y<0-nál 3-ra áll), [+0xa]... a rekord 10 bájtos.
-- Mozgató tábla: 0x365a szegmens (emu\seg365a.bin, dx,dy előjeles bájtpárok). Kockánként [1eff] += 4; a k-adik részecske az eltolást a [1eff]+2k offszeten olvassa: pozíció += (dx,dy) -> minden kockában más lökés (ezért szóródik szét).
-- Indítás: 49e8 -> 50ca (kezdőpozíció a játékosból, [21f1]=x/40, [21ef]=..., ez a spawn-rutin 50ca..54fe), hang 8, [1fc1]=1.
-- Vég: 4d9a: ha minden részecske [+9]==0 -> [1fbf]=0 (kész). Rajzolás: a 2a0c rekordok sprite-ja még nincs kikeresve.
-- HIÁNYZIK: spawn-pozíciók teljes képlete (50ca..5160), a részecske-sprite, és a 4a27 y<0 szabálya pontos hatása.
-- KIEGÉSZÍTÉS (63): spawn 50ca: a képernyőn lévő 16x16 póz minden nem 0 színű képpontja egy részecske (sorfolytonos, max 177), helye a doboz bal felső sarka ([5591],[5593]) + (x,y), színe [+8]. Rajz 5060: 1 képpont a saját színével, ha a pályán belül van. y<0 -> [+9]=3, a törlő (4ff3) 0-ra állítja; ha mind 0 -> vége. A tábla eleje (2048 bájt) natívban: src\explode_tab.hpp (a legmélyebb pályán is <90 kocka, offszet < 360).
-- MEGVALÓSÍTVA natívban: halálkor és az egyszeri bónusz-bejáratnál (Game::explode 1/2, main.cpp parts). Halál után újraéledés, bejárat után 63 kocka, majd átlépés. A forrástábla eredete (melyik fájlból / generált-e) ismeretlen.
-
-## 64. HALÁL: SZÉTROBBANÁS (1000:4d4e) ✔ - a spirál (63) csak a titkos bejáraté
-- [1fbf] halál-fajták (49a4 elosztó): 1 = 4d4e szétrobbanás (hang 1; ellenség/összenyomás stb., 649e/6507/6570/65d6/66ae/6720/6838), 3 = 4db9 (hang 6, 69e1), 4 = 4c87 (hang 12, a 0x754b = fájl 8118 "cél-zóna" téglalapok, 6657 -> utána állapot 0x11), 5 = 4a88 (hang 3, 607a), 0xa = 49e8 spirál (hang 8, titkos bónusz-bejárat). A 3/4/5 még nincs natívban.
-- 4d4e: spawn (50ca, a póz képpontjai), a 0x211a:0x162 tábla (177 x (vx,vy), ±20) átmásolása 0x211a:0-ra; 4f7d kockánként: pos += v, vy += 1 (bájt); y >= pályamagasság -> kész. Vége -> [1fb9]=0x10, 63 kocka. Tábla: emu\probe29.py -> seg211a_162.bin -> src\explode_tab.hpp DEATH_TAB.
-- Leesés a pálya alján (0xb): robbanás nélkül, 63 kocka. Lejárt idő (0xc): robbanás nélkül (a 63 kocka már letelt).
-
-## 65. TELEPORT- ÉS FOLYADÉK-ANIMÁCIÓ ✔ (a 64. pont 3-as és 4-es fajtája)
-- A fájl 8118-as 5 téglalapja (DS 0x754b) NEM cél-zóna, hanem FOLYADÉK (6630): átfedés -> [1fbf]=4, felszín [1efb] = a téglalap y0. 4c87: spawn, hang 12; 4cc6 kockánként: y+1; y == felszín -> szín 3 (páratlan [1efd]+k-nál 5); y >= felszín -> x += tab[t+k] + c (c = +1/-1 váltakozva részecskénként); vége, ha y == (lökés + felszín + 15) vagy y >= ... + 21. Utána [1fb9]=0x11, 63 kocka, élet -1, újrakezdés. Tábla: 0x1ffa:0 (LIQUID_TAB). 20 pályán van folyadék.
-- Teleport (69c3): [1fbf]=3, cél bal felső sarok = (tx-8, ty-8). 4db9: spawn, hang 6 (és a 0x35. kockában újra); 65 kockán át a középpont a DS:0x1f0d súlytábla (0..512, lágy indulás/érkezés) szerint halad a célba, a részecskék a 0x2147 örvénytáblát kapják ((k>>5)*256 + ((8k + 2t) & 255)); a 0x41. kockánál a játékos a célon (középpont = sarok + 7). Natívban: Game::explode 3/4, main.cpp.
-- Az 5-ös fajta (607a, 1875 állapotgép, hang 3) még nincs megfejtve.
-
-## 66. TÍPUSVÁLTÁS-ANIMÁCIÓ (5-ös fajta: 1000:5f5a/6041 + 4a88) ✔ (a fokozatos újrarajzolás nélkül)
-- Indítás (5f5a): legalább 2 elérhető típus (vagy 1, ami nem a mostani), nincs TŰZ, vx=vy=0, talajon, nincs kampó, [1fbf]==0, normál állapot, LE gomb -> 6041: a láb alatti pont (x0+7, y0+16) a tiltó felületeken (490f: DS 0x74d3 = fájl 7998, és 0xb8b7 = fájl 25378, 5-5 téglalap)? Ha igen: csak akkor szabad, ha [b8e9] (fájl 25428) != 0 és a küszöb [74b3] > [b8e9]. Szabad -> [1875]=1, [1fbf]=5 (animáció, hang 3).
-- 1875: 1 = LE engedésére vár -> 2; 2: BAL -> hang 4, típus visszafelé (4->3->2->1->4, csak elérhető) -> 4 (BAL engedésére vár, majd 2); JOBB -> előre -> 5; keringés közben ([1871]==1) LE/FEL/TŰZ -> 3 (megerősítés, [1867]=1, [1871]=2); 3: LE engedésekor 0. Váltáskor (620d) a régi típus színindexű részecskék az új típus színindexét kapják (a test színindexe = típusszám).
-- Animáció (4ace, [1871] fázis, [1873] = 2*lépés): 0 = szétnyílás (12 kocka), a k. részecske a DS:0xd2a3 24 (dx,dy) párjából a [(t+k) mod 24]-et kapja; 1 = keringés (24-es ciklus, választásig); 2 = keringés a 12. lépésig, ott hang 5 és 3. fázis; 3 = összeállás: 11 kocka, dupla lépés (4b38), a végén minden részecske kész -> a játékos újra látszik.
-- HIÁNYZIK: 62fb (a 3. fázisban az új sprite fokozatos, képpontonkénti kirajzolása, [1863],[1865] pásztázás).
-- 62fb NEM rajzol: a 0x36ce eltolás-lista szerint (3000 képpont/kocka) a memóriabeli SPR00 lap test-árnyék képpontjait a típus színindexére (1..4) írja át.
-- TÍPUS-SZÍNEK ✔ (f393): a képernyő-paletta a pálya DECOR palettája (2353:0x1e8 cél-paletta, 6 bites). Test-árnyék = paletta[típus] (1..4), test világos (DAC 5) = paletta[típus] * 2 (max 63), sötét pályán ([b920] = fájl 25483 == 1) / 2. Natív: a játékos lapja a DECOR palettával rajzolódik, pal[1] = árnyék, pal[5] = világos. (Az ellenség-lapok még a saját LBM-palettájukkal.)
-- ENTITÁS-LAPOK IS a képernyő-palettával ✔: DECOR paletta 0..15, az 5-ös = a szőrmók világos testszíne. Eltérés a saját LBM-palettától: 2. világ (8,15), 3. (7,8), 5. (2,7,8), 6. (3), 7. B-lap 11 színben, 8. (5). A maszk továbbra is a lap saját palettája szerint (Canvas::blit pal paraméter).
-
-## 67. KIJÁRAT-CÉLOK = KÖVETKEZŐ PÁLYA ✔
-- A kijárat-portál célja ([558f]) adja a folytatást, fájl = DATA(cél+1). Több kijáratú pályák: 11 -> 12 vagy 21, 21 -> 22 vagy 31, 31 -> 32 vagy 41 (rejtett ugrás a következő világba), 73/74/75/77 -> 174/175/177/178 (bónusz-ág), a 9. világ (81..92, 181..190, 281..285) labirintus: több kijárat, különböző célokkal; 85 -> 1 (vége?).
-- Natív: Game::nextLevel; ugyanazon világon belül (vagy > 81) közvetlenül indul, másik világba a világtérkép jön (az eredeti <= 80-nál térképet mutat és ment).
-- Az állapotsor (SPR99) is a képernyő-palettával rajzolódik (a maszk a saját palettája szerint).
-
-## 68. OPL3 EMULÁTOR LETÖLVE (zenéhez)
-- Nuked-OPL3 (nukeykt, LGPL 2.1): `third_party\nuked-opl3\opl3.c`, `opl3.h` (GitHub master, 2026-11-22). Még nincs bekötve a natív motorba; a KMD zenefájlok lejátszója készül rá.
-
-## 69. ZENE KÉSZ ✔ (KMD lejátszó, 8dd3 szegmens -> src\kmd.hpp, Nuked-OPL3)
-- Időalap: INT 1Ch (1000:0892) -> 8dd3:32bf -> 34d2 tick, PIT osztó 0x5d37 = 50 Hz (a [13fc]==1 engedélyezi). Dalváltás (1000:08be): ha a fájlnév más, 32c9 betöltés + 33cc indítás. Pályán DS:b9cf[világ] (desert2, pyramid2, lagon2, foret2, fin2, souster2, village2, montagn2, chateau2, machine2), ha [20ee]==1 a "2" nélküli változatok (b9e3); menü/térkép: intro2 (0912, DS:beea).
-- Formátum: fejléc 0x8a bájt ([0] hangszínszám, [1] sorrendhossz, [3..0x82] sorrend, [0x83..0x86] BD/SD/CY/HH hangszín, [0x87..0x89] a 6/7/8 csatorna hangja), hangszín 0x1c bájt (+0x10-től 11 OPL bájt: 20/40/60/80 mod+viv, E0 mod+viv, C0), minták 64 sor x 30 bájt (6 x (hang, hangszín, effektus, paraméter) + 6 bájt ütős: BD-bitek, HH/CY/-/SD/BD hangerő). ProTracker-szerű: Amiga-periódusok (cs:0x2139), periódus -> OPL szó tábla (cs:0x139, 3ded számolja), hangerő-tábla cs:0x315d, effektusok 0..F és E0..EF.
-- Hű átvétel az eredeti hibáival: arpeggio 0. fázisa megszakítja a tick többi csatornáját (pop di/ret), E1x mindig 2-vel csúszik, EC nem ír, tremolo a vibrato-pozíció előjelét nézi, negatív periódus a szegmens csatorna-struktúráiba indexel, 0/0xff ütős hangszín a regiszter-gyorsítótárból olvas, a B-ugrás után a sor többi csatornája még a régi mintából olvas (les di), a sebesség [8b] dalváltáskor megmarad (kezdetben 6).
-- ELLENŐRZÉS: emu\probe32.py az eredeti lejátszót hívja (3d4c, 32c9, 33cc, 32bf) és naplózza az OPL-írásokat; native\tools\kmdlog.cpp ugyanazt a natív lejátszóval. Mind a 22 dal 6000 tickig (2 perc/dal) egymás után: 374416 írás, BÁJTRA AZONOS.
-- Natív: audio.hpp (SDL 22050 Hz, mintánként 50/22050 tick-akkumulátor, OPL3_GenerateResampled), build.bat a third_party\nuked-opl3\opl3.c-t külön fordítja. M = hang/zene be-ki (alapból néma). Próba: tools\kmdwav.cpp -> build\desert2.wav, intro2.wav.
-
-## 70. AZ EREDETI MENÜ ÉS ÁTVEZETŐ KÉPERNYŐK (89fa szegmens) ✔ natívban (src\frontend.hpp)
-- Fő folyamat (1000:049a..05d6): intro2 zene (0912) -> 12af TINIES.LBM + ZOOM.LBM logó (4 kocka, 132x72, (96,16), 5-5 visszafutás), 1242 KALISTO.LBM, 1457 MADEBY.LBM (közreműködők) - mindegyik 600 (madeby 1200) visszafutás vagy gomb ([140d]); gombra [15d]=0, a többi kimarad és jön a menü (89fa:06e5); gomb nélkül demó (DEMO1-3, [558f] = 0x34/0x23/0x18) - a demó NINCS megvalósítva (a natív újrakezdi a bevezetőt).
-- Időzítés: minden lépés egy VGA-visszafutás (35be, 70 Hz); fel-/lehalványítás 64 lépés (2d70/2df1: DAC = paletta * bl >> 6, a 0x5092 puffer fa00-s palettájából = az utoljára betöltött kép).
-- Szövegek: DAT\MESSAGES.ENG (a nyelvet a LANG.EXE a VGA-memóriában hagyja, [145], 1 = angol), "txxt<kulcs>" + CR LF + sor(ok); listáknál az n. elem körbeforogva (1f7e). Nagy betű (1d26): FONT.LBM 10x10, DS:0x175 tábla (a-z 0.., A-Z 32.., 0-9 64.., szóköz 58), soronként középre ((32-hossz)*5), '|' sortörés (első sor -9, +14). Kis betű (1b3b/1c21): a MADEBY kép 97. sorából, 5x6, x = (c-0x40)*5+0x2f, utána a betűsor letörlődik.
-- Főmenü (06e5): üres lap + FONT.LBM; "Replay previous game" (y20), Game A-D: "<név> <pálya neve a txxt***l*** listából>" (y40,55,70,85), New game (120), Sounds setup (140), Choice of music (155); mutató = FONT.LBM (0,32) 56x48, y = {25,40,55,70,105,125,140,155}[kurzor]; 7200 visszafutás tétlenség -> vissza a bevezetőre. A 8. (rejtett) pont csak [16a] >= 10 esetén (epilepszia-teszt / Sausage / Black screen / Noise, 0d91) - a futó eredetiben [16a] = 0, tehát nem jelenik meg.
-- New game (08c4): "Restart game:" + Game A-D + Return to menu; a választott hely haladása 0 és indul. Hangok (0bf6, SONS.LBM) / zene (0ac1, MUSIQUE.LBM): bal/jobb = [20ec] hang be/ki, [20ee] Classic ("2" dalok) / Fun (a "2" nélküliek); mutató FONT.LBM (88,32) 16x20, x 0x68 vagy 0x128, 8 px/visszafutás csúszás, a háttér a 0x9600 lapról.
-- Mentés DAT\GAMEDAT.BIN (1000:1d46/1dfe): 10 szó [20e2..20f4] (hely, 4 haladás, hang ki, Fun zene, menükurzor, újrakezdés-kurzor, epilepszia-jelző), bájtonként ror 2 ^ 0xe9. Natív: az exe melletti GAMEDAT.BIN, azonos formátum.
-- Indítás: [558f] = (haladás / 5) * 5 (0510), 494c: 5 élet (a natív eddig 3-mal indult - javítva). Pálya vége (e72d): <= 0x50 -> haladás = következő index, mentés; utána 0580: 217d (világ eleji VILÁGTÉRKÉP-animáció, PLANET.LBM + SPRITE2/3, 230f - NINCS még natívban), 225a: PRESENTn.LBM (n = index/10+1, csak index%10==0) 360 visszafutás vagy gomb, majd "Press any button" (y180) és gombra vár; 1e54: index < 0x50 -> INTER.LBM + "***v***|***a*** ***l***|level ***x*** !" (a FONT képpontjai az INTER palettájával, y95), gombra.
-- Game over (6ceb: halál után [1ef7]==0 -> 6d79 -> 89fa:2170): INTER + txxtgameover lista ([558f]+[2070]+[2072]). elem, majd újra a hely 5-ös blokkjáról 5 élettel (0506). Lejárt idő bónuszban: 215f (txxttimeout) - natívban nincs.
-- Nincs még: demó, a rejtett menüpont. (A 89fa:0/e7/142/23b NEM tanító képek, hanem átvezető animációk - 72.)
-- Teszt: FURY_FRONT=1 FURY_KEYS="200:k,430:f" fury.exe <mappa> 1 <visszafutás> kep.ppm (u d l r f k = fel, le, bal, jobb, tűz, bármely).
-
-## 71. VILÁGTÉRKÉP (89fa:217d -> 230f) ✔ natívban (frontend.hpp planetScreen, táblák: src\map_tab.hpp a 89fa:3603..3993-ból)
-- Csak index % 10 == 0 és <= 0x50 esetén, a pálya betöltése és a zenecsere ELŐTT (az előző dal szól). PLANET.LBM -> mindkét lap + 0x9600 háttér; SPRITE2.LBM (a PIC\ANI.LBM ideiglenes fájlon át a 0x4092 pufferbe) = animációk; SPRITE3.LBM (0x5092) = a gép nagy képkockái + a paletta.
-- Kettős puffer: kockánként lapcsere, 35be + 27fc (benne 3 visszafutás) + 2b2c = 4 visszafutás/kocka (felfényesítéskor +1, 2e38). Halványítás 1-től 4-es lépésekkel.
-- 27fc: 11 végtelenített animáció (CS-táblák (srcx,srcy), célhely/méret a kódban), a hullócsillag és a jelölő régi helyének visszaállítása a háttérből; [51a5]++.
-- 2b2c: hullócsillag ([51a5] >= 0x64: a 0x36c3 tábla, -1 -> 0), állandó díszek, az ÚT: a 0x3993 tábla (x,y) pontjai (y=-1 szakaszhatár, y=0 kihagyva) 0xef színnel; a [51b9]=index/10 előtti szakaszok teljesen, az utolsó (index/10-1.) 4 kockánként egy ponttal; a jelölő (SPRITE2 (keret*8+irány, 0x88) 8x8) 1 px/kocka követi az utolsó pontot (-3,-3); 1. világban fix (65,109).
-- 0x50 (gép): 25d4 - felfényesítés közben és 100 kockán át a 266d a SPRITE3 kockáit a (216,152) / (184,120) helyre a lapra ÉS a háttérre másolja (a gép kiemelkedik), plusz egy animáció ([1401]).
-- Gombra lehalványít; utána világ eleji kép (225a) és pálya-bevezető (1e54).
-- Teszt: FURY_FRONT=1 FURY_PROG=30 FURY_KEYS="200:k,430:f" fury.exe <mappa> 1 1400 kep.ppm.
-
-## 72. ÁTVEZETŐ ANIMÁCIÓK (89fa:0 TIME, e7 VIE, 142 EXP, 23b ACIDE) ✔ natívban (frontend.hpp cinematic)
-- Kiváltók (1000:e1f6 állapot-elágazás, [1fb9]): 0x10 (szétrobbanás vége) -> e7f1 -> EXP; 0x11 (folyadék) -> e828 -> ACIDE; 0xc (lejárt idő) -> e858 -> TIME; 0xb (leesés) -> nincs animáció; mindegyik után 6ceb (újrakezdés / game over). Pálya vége (e70b) és bónusz kijárata (0xe, e8a6): ha [0xc] == 1 (életet szerzett: 100 érme 5ee2 vagy extra élet 5f2f) -> VIE. Bónuszban lejárt idő (0xd -> 6d1e): 89fa:215f INTER-tábla a txxttimeout szöveggel. Demóban nincs.
-- Lejátszó (0296): X1 = PIC\xxx1.LBM (0x4092), X2 = xxx2.LBM (0x5092, a paletta is), X3 = xxx3.LBM (0x6092); kockák 104x100 a (0|0x68|0xd0, 0|0x64) helyekről, kép a (108,20) ablakban, kettős pufferrel kockánként 6 visszafutás. X1 6 + X2 6 kocka, majd az X3 első 4 kockája körbe, közben kockánként egy 2e7f: fényerő 64-ről 1-gyel le (gombra azonnal 0), < 0 -> vége.
-- Szöveg (fekete háttér, y=0x8c, FONT.LBM): TIME = txxttimeout lista ([558f]+[2070]+[2072]). eleme; EXP = "GAME OVER" (txxtgogo), ha [1ef7] == 0.
-- Paletta: TIME a 96..111, EXP a 32..63 színeket a típus színére írja át (1 = (62,62,0), 2 = (62,0,0), 3 = (0,62,0), 4 = (0,0,62)), elemenként a nem nulla összetevők -2-vel (TIME 3-as típusnál -3).
-- Natív: Game::cine / deathCine / lifeGained / bonusTimeout; a main lejátssza, utána Game::afterDeath(). Teszt: FURY_FRONT=1 FURY_CINE=1..4 FURY_FURRY=1..4 [FURY_NOLIVES=1] fury.exe <mappa> 1 <visszafutás> kep.ppm.
-
-## 73. DEMÓ ✔ (lejátszás) + PÁLYAKEZDÉS + VGA-SÍKOS EMULÁTOR (fizika-orákulum)
-- Demó (1000:052e, 0842, 0802): DAT\DEMOn.BIN, kockánként 1 bájt (bit0 bal [1f91], bit1 fel [1f95], bit2 jobb [1f93], bit3 le [1f97], bit4 tűz [26e8]), max 0xfa0 bájt a DS:0434-re; [433] = 0,1,2 körbe -> [558f] = 0x34 (DATA53), 0x23 (DATA36), 0x18 (DATA25); 5 élet, 1-es típus; világtérkép/bemutató/pálya-bevezető nincs (0594, 05af). Gomb a demóban (4210): [3]=1, a szőrmók szétrobban ([1fbf]=1); a halál után (6cef) 6d79 -> 049a: gomb volt -> menü, különben újra a bevezető és a következő demó. Demóban nincs EXP-animáció (e819). Natív: main.cpp startDemo/endDemo, Game::demoMode/demoOver; teszt: FURY_DEMO=0..2 fury.exe <mappa> 1 5000 x.ppm (soronként "D<kocka> bájt xf yf vx vy típus").
-- PÁLYAKEZDÉS (1000:e1f6 állapotok, emulátorral mérve): 0 (1 kocka), 1 (63 kocka, e317: 18 szín áttűnése 0970), 2 (1), 3 (e354: belépő animáció, a DS:1fc7 tábla 8,12,..,28,0x46,0x64 két kockánként; 0x46-nál a játékos a helyére kerül: [2070] = ([74af]+8+7)<<5 - tehát +15, nem +16), 0x64 -> 4 -> 5. A fizika (550d, [1fb9] <= 5) a 78. kockától számít. Az óra (2825) végig jár. Minden (újra)betöltéskor lefut (5db, 6d6e). Natív: Game::intro (78 kocka), a játékos addig nem látszik; respawn (x+15)<<5.
-- EMULÁTOR: a teljes futásban a játékos ütközése a VGA-memóriát olvassa (550d előtt es=a000, f78e pontütközés) -> a sík nélküli emulátorban a játékos nem mozdult. Megoldás: emu\vga.py (A000 MMIO: 4 sík, latch, térképmaszk, olvasási sík, írási mód 0..2, bitmaszk, logikai függvény) + a 1000:fb04 képkocka-szinkron rövidre zárása (2353:017a := 223). emu\probe36.py <utasítás> <kimenet>: kockánként (a 0802-nél) xf yf vx vy állapot ... -> emu\demo_oracle3.txt (DATA53, 1200+ kocka).
-- ÖSSZEVETÉS (demó 1): a 78..86. kocka kockára egyezik (zuhanás). ELSŐ ELTÉRÉS a földet érésnél (87.): eredeti y 2328 -> 2352, pattanás vy=-53 és vx=+6 (lecsúszik a párkányról, a 109. kockán +162 egységes ugrás x-ben = oldalirányú kitolás), a natív 2288-nál (2 px-szel feljebb) áll meg, vy=-48. A natív függőleges/oldalirányú ütközés (game.hpp 340-364) közelítés; a hű átírás: 79c6 (integrálás + lejtőkövetés: lent), 7b50, 7e00, 5733, 6dc3, f78e. A natív demó emiatt a 272. kockánál meghal (ellenség).
-- 79c6: x += vx, y += vy; ha vy == 0 és a (x>>5, (y>>5)+8) pont szilárd: 1 px-enként lefelé keres 8 px-ig (y += 0x20..0xe0), ha a láb alatt sincs, oldalra 1-3 px-et néz és vy = |vx|.
-
-## 74. JÁTÉKOS-FIZIKA SZÓ SZERINT (1000:550d lánc) ✔ - a demó 1 a 234. kockáig kockára egyezik
-- Sorrend (550d): 582f, 5a36, 5d78, 59b5, 73cf (mozgó platform alatt: 757b, vitel 748e/7529/7552), 6e5a, 5733 (talaj), 77fe (sebesség), 71ec (rugó: csak a 0. entitás), 77b1, b890, 7092, 79c6 (integrálás), 70f0, 6dc3 (szélek), [206e] mentve -> 7b50/7e00 -> vissza, 6e14, 7149, 7292 (platform-ütközés 757b-vel), 55a5, 82f9.
-- f78e = terep-képpont (a VGA 16 színű bitsíkos pályaképe; a natív solid() ugyanezt adja). 81ff = mérő: (X,Y)-ból (dx,dy) lépésekkel halad, amíg SZABAD (szabad: csempeszabály, y >= pályamagasság, vagy szilárd képpont, de a 75eb szerint átjárható); a maradék lépésszámot adja.
-- 75eb: 1-es típusú, nem 0 [+1] jelzőjű aktív entitás dobozában (x <= x0+(x1-x0)-8) a terep átjárható. 757b: 0-s típusú, 0 jelzőjű entitás a RÉGI helyén ([+0x4c],[+0x4e]).
-- 5733 / 5712: a láb sorában (Y+8 ill. Y+7) az X pont; ha szabad, X+1..X+15 közül az első szilárdtól visszafelé 16 pont -> [206e].
-- 77fe: a natív már pontos volt; 77b1 (ÚJ): ha (X,Y+8) szilárd és (X+1,Y+8) szabad: vx += 6, különben ha (X-1,Y+8) szabad: vx -= 6 (legördülés a peremről).
-- 79c6: (Xo, Yo+8) a régi helyről; x += vx, y += vy; ha vy == 0 és (Xo,Yo+8) szilárd, és az új (Xn,Yn+8) szabad: lefelé Yn+1..+7 az első szilárdig y += 0x20*k; ha nincs, (Xo+-1..3, Yo+7) (vx <= 0 esetén jobbra) találatnál vy = |vx|, y += |vx|.
-- 6dc3: x < 0x100 -> 0x100 (vx <= 0 -> -vx); y < 0x100 -> 0x100; x > szélesség*32-0x100 -> oda (vx >= 0 -> -vx); 16 bites előjel nélküli összevetés.
-- 7b50 (vy > 0): ciklus: 5712 talaj -> y-1 px, vy = -|vy|*0,8, amíg talaj: y-1 px; különben 81ff(0,+1,8) = n: n == 0 -> kész; y -= n px; a talált pont (ex,ey) mellett (ex+1,ey) szabad: (ex+2,ey+1) szilárd -> pattanás, különben vx = vx*7/10 + vy*7/10, vy = 0 (csúszás jobbra) és újra; (ex+1,ey) szilárd: (ex-1,ey) vagy (ex-2,ey+1) szilárd -> pattanás, különben vx = -((-vx)*7/10 + vy*7/10), vy = 0; pattanás: vy = -|vy|*0,8 és újra. Utána 81ff(-1,+1,3) x+=n, (+1,+1,3) x-=n, (+1,0,8) x-=n, (-1,0,8) x+=n (vx előjel a fal felől el, *0,8), (0,-1,6) y+=n.
-- 7e00 (vy == 0): mint fent, de 557f/5581 jelzők a (ex-1,ey-1)/(ex+1,ey-1) pontokból (75eb-vel), utána (+1,0,8)/(-1,0,8) a jelzőktől függően, (-1,-1,5): x+=n,y+=n,vx=-vx*0,8; (+1,-1,5): x-=n,y+=n. vy < 0 (8029): (0,-1,6) ismételve: y += n, vy = |vy|*0,8; (+1,0,8), (-1,0,8); (-1,-1,4): y+=n, x+=n, vx = -vy*0,8, vy = -vx*0,8; (+1,-1,4): y+=n, x-=n, vx = vy*0,8, vy = vx*0,8.
-- PÁLYAKEZDÉS: 78 kocka (a 3-as állapot 0x46 értéke 2 kockán át újra elhelyezi a játékost, a fizika a 78. kockától számít). Az ENTITÁSOK ez alatt (és halál/robbanás alatt) is mozognak -> Game::moveEntities() minden kockában.
-- Eredmény (emu\probe36/37/38 + native\tools\democmp.sh, entcmp.py): a játékos 79..234. kocka kockára egyezik; ugrás változatlanul pontos; 181 pálya fut.
-- HÁTRA (a demó további eltérései): entitás-frissítés 2fc9..33a4 hű átírása: érkezés/alrekord-váltás (4036?, az e2 egy kockával később fordul), átlós mozgás (mt 1/5: DS:c46f irány-tábla + 15a8 szög, 1/4 px fixpont [+0x5e],[+0x60]; az e4 a 4. kockától eltér), a lövedék-találat (az e7 az eredetiben a 193. kockán találatot kap, a natívban nem), járkálók fal/perem-tesztjei (38af, 399b), ládák (3b16, 3d8b).
-
-## 75. ÁTVÁLTOZTATÓ SUGARAK ✔ (a felhasználó jelezte a 2. pályán; 24 pályán van)
-- Adat: DS:0xb817 (fájl 25218), 20 téglalap x 8 bájt (x0,y0,x1,y1; -1 = nincs). Sorszám szerint: 0-4 -> 2-es (piros), 5-9 -> 3-as (zöld), 10-14 -> 1-es (sárga), 15-19 -> 4-es (kék) típus. (A 25378-tól kezdődő tábla már a következő, b8b7-es.)
-- Áthaladás (1000:6ad8 / 6bf5, a 65f8 zónakezelésben): ha [187d] == -1, az első olyan téglalap, amelyet a játékos doboza ([5591],[5593] .. +15) átfed -> [187d] = sorszám; különben (nincs átfedés) a doboz sarka [183f],[1841]-be (a belépés előtti hely). Bent: ha a doboz kilépett jobbra (x0 > r.x1) és a belépési x+15 < r.x0 (balról jött), vagy balra / lefelé / felfelé a megfelelő ellenoldalról -> az adott típus elérhetősége ([b807]/[b805]/[b809]/[b803]) = 1 - érték, hang 9, HUD (29d0); ha ugyanott jön ki, ahol belépett: semmi. Mindkét esetben [187d] = -1.
-- Szikrák (0b52 pályabetöltéskor, 0cce kockánként, csak ha a téglalap a képernyőn látszik): sugaranként 30 db (1ffa:0258, 6 bájt: x, y, dx, dy); kezdőhely = sarok + DS:d03f tábla (x,y) a méretre tekerve (x += x0 - x1, amíg > x1), irány a (30-k) & 3 szerint: 0 (+1,+1), 1 (-1,+1), 2 (+1,-1), 3 (-1,-1); lépésenként x += dx, ha > x1 / < x0: dx = -dx és a szélre; ugyanígy y. Rajz: d422 egy képpont a pályaképre, színe a típus palettaindexe (1..4, [26e6]).
-- Natív: Level::beams, Game::beamStep / initSparks / sparkStep (a szikrák a képernyőn lévő sugaraknál léptetve), main.cpp rajz (az entitások alá), EvBeam -> hang 9. Teszt: 2. pálya, FURY_REPLAY (jobbra + ugrás) FURY_REPLAY_START=3088,1808 -> a HUD-on megjelenik a zöld típus.
-
-## 76. ENTITÁSRENDSZER SZÓ SZERINT (1000:2fc9 és alrutinjai) ✔ - src\entities.hpp, a nyers 0x698 bájtos rekordokon
-- A natív port az eredeti DS-címekkel dolgozik (EntCore::m = DS:7613..b803, W(si + 0x48) stb.); a Game ebből származik és adja a globálisokat (virtuális F = f78e, inWater = 490f, PX/PY = [2070]/[2072], kampó, billentyűk, kamera, teleportok, víz-téglalapok). A régi EntityDef-alapú közelítés megszűnt (az inaktívan induló entitásokat - 41 pályán - eddig ki is hagyta).
-- Rekord- és alrekord-mezők: lásd az entities.hpp fejlécét. Állapotok: 0 inaktív, 1 aktív, 2 eltűnik (a következő kocka d93f-je 0-ra teszi), 4 teleportál, 0xa találat-villanás (egy kocka: a d6d7 a maszkot rajzolja fehéren és visszaállítja 1-re).
-- Főciklus-sorrend (0627..071f): 198c/178e törlés -> d93f (régi hely = mostani, [36]=[34]) -> 2fc9 frissítés -> 5361 entitás-teleport -> 1974 törmelék -> 1506 ellenséges lövedékek -> d546 rajz: 0-s típus -> 550d játékos-fizika -> 09a5 robbanás -> 643f összenyomás -> d5a9 rajz: 1-es típus (ártalmatlan, majd veszélyes) -> 2481 lövések -> 45c8 láng -> 65f8 zónák (66d8 lövedék, 6740 érintés) -> 185e/1a4c/d67a rajz: lövedék, törmelék, 2-es típus.
-- f78e a VGA-lapot olvassa: a terep-képpont + az ADDIG kirajzolt entitások képpontjai (maszkolt rajznál a maszk szerint, [+4]==0-nál a teljes, bájtra kerekített téglalap). Ezért a fizika a 0-s típusú entitásokat (platformok, ládák) látja, a lövések és az érintés-teszt az 1-es típusúakat is, a 2fc9 / 1506 egyiket sem. Az üres csempéken (pl. érme) a képpont nem számít. Natív: Game::entLayer + entPixel.
-- 2fc9: inaktív entitás aktiválása: játékos-doboz a +0x10 téglalapban / a +0x18 téglalapon kívül / egy másik entitás helyzete (+0x20..0x32; az eredeti itt az alrekord +0..+6 mezőit használja doboznak - hibásan, de így van). Aktívon: vízszint ([522b] += / -= alrekord +0x38..0x3b), szél-kapcsoló (+0xb: bit6 = tilt, különben enged), 37e7 animáció (periódus 6 - sebesség), 3e6a mozgás, gravitációs alrekordnál (+0xa) 3b16 tolás / 3d8b kötélhúzás / 38af alátámasztás / 399b esés (víz: 0,5 fékezés + csobbanás, földetérés 0,8 visszapattanás, hang 11) / 3555 teleport, 143c lövés, 4036 érkezés, 361e cél-feltételek, 33a5 kiesés.
-- 3e6a: sebesség < 3: [50] visszaszámláló (5-ről, 2+seb. alatt lép 1-et); különben lépés = seb.-2. Típus 0: tengelyenként (x előbb), a lépés csökken, amíg 1; 1 és 5 (x3): a DS:c46f 24-irányú tábla (15a8 szektorok: dx > dy*4, *3, *2, /2, /3, /4) negyed-pixelben ([5e],[60], x = [5e]>>2); 2/3/4: a játékos követése 1 px-enként + 33bf kitolás a terepből.
-- 4036 érkezés: tűrés max(seb.-3, 0), az 5-ösnél (tűrés+1)*3; a cél = [66] (kényszerített) vagy alrekord +4; ráigazít, alrekord = cél, [58]=0, [50]=[52]=5 (a [53] időzítő is 0), [66]=-1; az új alrekord +0x36 -> 2-es állapot (a kocka többi része kimarad); +0xc -> egy inaktív entitás aktiválása.
-- 361e (ha [66] == -1): játékos be (+0x10 -> cél +0xe) / ki (+0x1a -> +0x18), másik entitás be (+0x24 -> +0x22) / sehol (+0x2e -> +0x2c), időzítő (minden 3. kockában [53]++, = +0x9a -> cél +0x9b), víz-felszín az alrekord +0x40 téglalapjában -> cél +9.
-- Lövés (2481): x += vx; az első 1-es állapotú, nem 0 életű entitás, ha x in [e.x-16, e.x+(x1-x0)-8], y in [e.y-7, e.y+(y1-y0)] (a képkocka-téglalap az alrekord 0. képkockája) -> [+4] esetén 0xa, hang 21, élet (bájt) -= sebzés, <= 0 -> 2-es állapot + szétrobbanás (09a5: 10 kockán át egy-egy törmelék-felhő a DS:d3cf tábla szerint, méret = +0xa); különben a képernyő-sávon kívül, terep (x+4,y+3), víz (x+4,y+3) -> eltűnik; terep (x+8,y+4), (x+12,y+3) -> törmelék (191d, hang 20).
-- Ellenséges lövés (143c): időzítő (6-[68])*16-12 kocka, a lövéspont a sprite-téglalaphoz képest (alrekord +0x3c), fajta [6a]: 2 jobbra, 3 balra, egyébként a játékosra célzott irány (4: dupla, 5: tripla sebesség). 1506: mozgás negyed-pixelben, falnál törmelék, a képernyőn kívül eltűnik. 66d8: a játékos 18x18-as környezetében -> halál. Kép: SPR99 (256,0) 8x4, maszk 4 sorral lejjebb; törmelék SPR99 (kocka*16, 0) 16x16, maszk +16 sor.
-- 6740 érintés: 1..3 állapot, veszély-bit a típushoz (1->2, 2->8, 3->4, 4->1), [34] != 0 (kirajzolva), doboz-átfedés, ÉS a játékos 4 szélső pontjának (L,T+8), (L+15,T+8), (L+8,T+15), (L+8,T) valamelyike szilárd a lapon. 643f összenyomás: a fej fölött / láb alatt / oldalt lévő 0-s típusú entitás a játékos felé mozdult és arra 81ff szerint nincs hely -> halál.
-- Gravitációs tömb teleportja (3555/5361/53ff): egyszerre egy; a forrás- és cél-közép között 31 kocka (súly = kocka/32), z = DS:d34f, a képpontok perspektívával (40000/(z+400)/128). Kötél (7045): a horgony egy elmozdult entitásban -> horgony és játékos vele mozdul.
-- Ellenőrzés: tools/democmp.sh 0 -> a demó 1 játékos-pályája a 388. kockáig egyezik (eddig 234); tools/entcmp.py a probe38 (0..240) naplóval: minden entitás minden kockában egyezik (a 193. kocka 0xa villanása is). A 388. kocka eltérése a kampó (3-as típus) közelítő átírása.
-- Hiányzik még: a csobbanás cseppjei (44ea, csak a hang van), az üresjárati "tolás" pózok (pushPose), a vízszint-eltolás ([522b]) hatása a víz-téglalapokra (0deb).
-
-## 77. LÁTHATATLAN ENTITÁSOK, BELÉPŐ ANIMÁCIÓ, SPIRÁL (a felhasználó jelezte) ✔
-- HIBA (76. pont után): a [34] (látható képkocka) DS-cím 0x8000 fölött van a 2. rekordtól; előjelesen visszaolvasva a rajz és az entitás-réteg ütközése 0 téglalapot kapott -> az 1. rekord utáni entitások (pl. az átjárható / eltűnő titkos falak, növények) nem látszottak. Javítva: UW(si + 0x34).
-- Belépő animáció (e354, pályakezdés 3-as állapota): a 65..76. kockában a DS:1fc7 tábla (8,12,16,20,24,28 -> x = érték*8) SPR99 32x32-es képkockája (y=0, maszk y=32), két kockánként, a kezdőhely (vagy ellenőrzőpont, [74af]) bal felső sarkában; 0x46-nál (77. kocka) jelenik meg a szőrmók ([204f+0xc], a 2fc9 UTÁN, ezért playerOn = intro == 0). Gyors belépés ([558c]=1, újra bejárható bónusz-bejárat, 6975): a 0. állapotban azonnal a helyén, a 3-as állapot (animáció) kimarad -> natív intro = 65, entryAnim = false.
-- Spirál (titkos bónusz-bejárat, 49e8/4a27): a k. részecske a t. kockában a 0x365a szegmens [4t + 4k] bájtján lévő (dx, dy) párt kapja (si = 2k, di = [1eff] + 2k, a kettő összege); a natív eddig 4t+2k-t használt (nem spirált adott). A tábla most a teljes 8 KB (emu\seg365a.bin).
-- A belépő animáció előtt (0..64. kocka) a szőrmók nem látszik (a natív eddig a részecske-ágban kirajzolta); a spirál után (49e8 -> 54ff) az átlépésig sem (Game::hidePlayer).
-- Még nincs: a [+6] == 0 (soha nem törölt) entitások "szellemképe" a lapon, ha állapotuk megváltozik.
-
-## 78. KIJÁRAT-EFFEKT (1000:e539, 6-os állapot) ✔
-- A kijárat (68a6: [1fb9]=6) után: hang 7; 41x25-ös eltolás-térkép (bájt-oszlop x, 8 soros blokk y; u = x-20, v = y-100): eltolás = (-u - (v>>6)) sor + ((v>>3) - (u>>3)) bájt. 63 kockán át ([21ed] 0x3f -> 0): a lap ablaka (41 bájt x 200 sor, a kamera helyén) feketére törlődik, az előző kocka képének minden bájtja (8 képpont, 4 sík: írási mód 2, bitmaszk 0 = latch-másolás) a térkép szerinti helyre kerül (a térkép-sor 8 soronként vált), a középső oszlop (20. bájt) 7-7 bájtja egy sorral elcsúszik (0x70 felé fel, 0x64 felé le); közben a paletta elsötétül (10970, DAC = szín*[21ed]>>6). Utána: VIE, mentés, következő pálya.
-- Natív: main.cpp a levelDone első kockájában (a képernyőképen); teszt: FURY_EXITFX=<kocka> FURY_TP=1208,136 fury.exe <mappa> 1 300 x.ppm.
-
-## 79. TÍPUSVÁLTÁS-ANIMÁCIÓ JAVÍTÁS + TESTSZÍN-ÁTFESTÉS
-- 4ace: a szétnyílás (1871=0) a 4b1c ciklust használja, ami KÉTSZER adja hozzá a lökést (d2a3 tábla, (t+k) mod 24) -> a 0..10. lépés dupla, a 11. (átmenet a keringésbe) szimpla; a keringés (1, 2) szimpla; a 2->3 átmenet kockája (11. lépés) és az összeállás (12..22.) dupla, a 22. után kész. A natív eddig csak az összeállást duplázta.
-- 6229 / 62fb: a játékos-lap (SPR00) 208x336-os részének 1-es indexű (test-) képpontjai egyszer listába kerülnek (5489 db); az összeállás kockáiban 3000 képpont/kocka kapja az új típus színét (62fb, 4ae9), pályakezdéskor mind (ee98). Natív: main.cpp recolOrd/recolT (2 kockás fokozatos átfestés).
-- A sugár (6bf5) csak az elérhetőséget billenti, típust NEM vált: a szőrmók átalakulása mindig a LE gombos váltás.
-- A 2. pálya morzsolódó kövei (1..6. entitás): alrekord 0 -> játékos a (x+8..x+24, 79..80) téglalapban -> 1 (5 képkocka, anim. seb. 3, időzítő 4 -> 2) -> 2 (+0x36: eltűnik); alattuk a terep lyukas. Natív teszt: FURY_TP=912,60 -> a 100. kockára eltűnik, a játékos leesik.
-
-## 80. KÖTÉL (3-as típus) - FELMÉRÉS, a rajz kész
-- Rajz (d1fe -> d33a / d422): a kötél pontlánc (DS:1412, 10 bájtos rekordok: x, y, szög, ?, hossz; [1410] = a feltekeredési pontok száma); a szakaszok Bresenham-vonalak, a képpontok színe 13 / 14 váltakozva ([26e6] = 0x0d0e, képpontonként és szakaszonként xchg); a pálya alja alatt nem. Törlés: d2a2 (az előző lánc a DS:1606/1608 másolatból, háttér-visszaállítással). Natív: main.cpp (még csak horgony -> játékos, oldalkötélnél y+3).
-- Teljes fizika (még NINCS szó szerint natívban): ce6d kilövés (oldalt 9 px-re álló gravitációs entitás -> [208e] oldalkötél; különben ([208c]) a kötél felfelé / átlósan repül), c68e feltekeredés (b9d6: a régi és az új játékos-helyzet és a horgony háromszögében terep-képpontot keres, önmódosító kóddal), c7c1/cca6 letekeredés (a sarok-pont körüli 4x4 terep-képpontok súlypontja és a forgásirány előjele), 6e5a/7045 mozgó entitás viszi a horgonyt, 7092 érintő irányú sebesség, 70f0 helyzet a szögből ([2068], [2090] hossz), 7149 ütközésnél vissza (-0,8 szögsebesség), 6e14 oldalkötél: max 16 px, 7292 platform-ütközés, d12c..d1fd elengedés (szögsebességből lövés). Változók: [2078]/[207a] horgony, [2064] hossz, [2066] szög (1/64 fél fok), [208a] szögsebesség, [208c] 0/1/2/3 (3 = elengedés), [208e] oldalkötél. Sin/cos: DS:c4ff / ca9f (d25e / d27f).
-- Mellékesen talált hiányok: b890 úszás (víz: [209a] 1..3, felhajtóerő, 0,8 fékezés, csobbanás), 71ec rugó (alrekord +0x37: vy = -300, FEL-lel -390).
-- PÖTTYÖS GOMBÓC (a felhasználó videója, 2. pálya, a második zöld sugár után) = df2d: a játékos kirajzolása után, ha az aktuális típus már nem elérhető ([b805]/[b807]/[b809]/[b803] == 0, pl. a sugár elvette), a SPR99 (272, 96) vagy (296, 96) 16x16-os, csupa 0 színű képe a (…, 112) sakktábla-maszkon át a szőrmókra kerül (a két maszk az óra [b8eb] paritásával váltakozik) -> minden második képpont fekete, vibráló pöttyös korong. Natív: main.cpp; teszt: FURY_UNAVAIL=1.
-
-## 81. KÖTÉL SZÓ SZERINT ✔ (src\rope.inc) + mozgó platform, rugó, úszás
-- Kilövés (ce6d, a kocka végén, 0707): TŰZ élre ([2205] retesz), 3-as típus, normál állapot, nincs váltás, [209a] < 2. Talajon először oldalkötél (X+9, majd X-9: álló, gravitációs entitás -> [208e], a játékos pontja y+3), különben a horgony a játékos közepétől felfelé lép, amíg szilárd (f78e); JOBB/BAL: átlósan, 70 sor után mindkét gomb törlődik és újrakezdi függőlegesen; 100 sor / pályaszél / y < 0 -> nincs (hang 15). Találat: [208c] = 1, hang 16 (oldalkötél: 17). Hossz = ceil(sqrt(d²+1)), min. 10; 7092; a szög 0 (BAL +0x1680, JOBB -0x1680).
-- Fenntartás (d12c): TŰZ nélkül, vagy ha a horgony nem szilárd (oldalkötélnél |y - horgony y| > 4) -> elengedés: inga: v = w*r/0xe8, vx = cos*v/640, vy = -sin*v/640 (DS:c4ff / ca9f táblák: src\sincos_tab.hpp), [208c] = 3; a következő kocka d2a2-je mindent töröl.
-- Lengés a fizikában: 77fe (nincs ugrás, w *= 0,95 / 0,98, [2090] = r; FEL: rövidebb (> 10), LE: hosszabb (< 100)), 7092 (a sebesség érintő összetevője -> [2088], v = 0), 79c6 (w += [2088], [2068] = szög + w), 70f0 (helyzet = horgony + r * (sin, cos) / 20), ütközés-feloldás, 7149 (ha az elmozdította: vissza a régi szögre, w = -0,8w), 6e14 (oldalkötél: max 16 px), 7292 (a játékos sarka egy MÁSIK mozgó szilárd entitásban -> elengedés), 6e5a (a lánc pontjai mozgó entitással; vegyes -> elengedés).
-- Feltekeredés (c68e, 06e0) a 06a3-as szögváltozás után: b9d6 a horgony / mostani / előző játékos-hely háromszögét raszterezi (két ág a szög szerint: lefelé balról jobbra, vagy felfelé jobbról balra; 8.8 fixpontos élek, a félháromszögenkénti bp-vel), a jelölt képpont színe 0 vagy >= küszöb, a horgonytól > 4 (Manhattan), nem "üres" csempe, és a forgásirány-előjelű keresztszorzat; a kiválasztás önmódosító kóddal: min/max cx (a sorbeli pozíció) vagy min/max bp (a sor) a szög-negyed és a forgásirány szerint. Új pont, ha a hossz > 6; a pontban eltárolva a régi szög, a szögváltozás és a régi hossz; w *= régi/új hossz.
-- Letekeredés: cca6 (a forgás ellentétes a feltekeredéskorival, és a szög átlépte a feltekeredési szöget) és c7c1 (a horgony körüli 24 képpontos gyűrű szilárd pontjainak súlypontja és a játékos a horgony-előző pont egyenes két oldalán) -> a régi szög / hossz vissza, w és a szögmaradék a hosszaránnyal.
-- Rajz (d1fe): a lánc szakaszai, 13/14 szín képpontonként, szakaszonként még egy csere.
-- 73cf mozgó platform: a láb (Y+8) pontja egy mozgó (sebesség != 0) szilárd entitásban -> x és y vele (felfelé vitelnél a kötél elenged); Y+9..13 -> y vele; Y+14..19 -> y fele. [26dd] tiltja a típusváltást. (A natívban eddig csak egy kitalált "vitel" volt.)
-- 71ec rugó: a láb alatt (Y+9) entitás, alrekord +0x37 -> vy = -300 (FEL: -390), [558b]: nincs vy-korlát a következő földetérésig.
-- b890 úszás: (L+7, T+6) víz-téglalapban -> [209a] 1 (felszín) / 2 / 3; a 77fe nem fut; felhajtóerő -3, BAL/JOBB +-9, FEL -8 (nem a felszínen), 4-es LE +8, 0,8 fékezés; belépéskor csobbanás (hang 10).
-- Teleport vége: a 4d9a a következő kockában nulláz -> még egy kocka fizika nélkül (p.cool = 2). Halál vége: vx = vy = 0.
-- EREDMÉNY a demókkal (emu\demo_oracle4.txt, mindhárom demó): DATA53 a 883. kockáig (eddig 388), DATA36 a halálig (2763.) kockára egyezik, DATA25 a halálig (556.). A DATA53 883. kockája (emu\probe39.py: a VGA-lap a 550d belépésekor; natívban FURY_PIXDBG=<xf>): a lapon az eredetiben 3 képpont eltér a tiszta pályaképtől - egy 14-es (szilárd) a (349,56)-on és két 4-es -, korábbi rajzolásból (részecske / szikra / kötél) visszamaradt "szemét", amit az ütközés is lát. A 81ff és a 7e00 logikája azonos. Pontos utánzásához a két VGA-lap teljes rajzolási/törlési modellje kellene - nincs megvalósítva.
-
-## 82. KIMÁSZÁS A VÍZBŐL + ÁSÓ PÓZ (a felhasználó jelezte: a 3. pályán a piros nem jut ki a vízből; a kőtörésnek nincs animációja) ✔
-- 582f (az 550d lánc eleje): a felszínen ([209a] == 1), BAL (vx < 0) / JOBB (vx >= 0) nyomva, ha az (X-8..X-12 / X+8..X+12, Y-2) mind szilárd és fölöttük (Y-3) szabad -> [2094] = 0x56 / 0x57. Ilyenkor az 550d a fizika helyett csak az animációt futtatja (5522 -> 55a1 -> 8390): 83ee / 846a, 12 kocka, az első 7-ben a sprite 1-1 px-t mászik átlósan; a végén a játékos = sprite + 7 (y - 3), talajon, [209a] = 0, vx = -/+ 0x20, utána gurulás (0x15 / 0xb). Sprite: 0x56: [2190] 0x3c03 + 3*i; 0x57: 0x3718 + 3*i, az 5.-nél 0x3c00 (i = (kocka-1)/2).
-- Úszás közben a 77b1 nem fut, és a felfelé-vizsgálatok (7dd5, 803b) 6 helyett 8 lépésesek.
-- Halál (4d4e) vége: a részecskék törlése (4ff3) és a vég-ellenőrzés (4d9a) miatt 2 kockával később lesz [1fb9] = 0x10 (vx = vy = 0) -> a DATA36 és DATA25 demó minden kockája egyezik.
-- Ásás (5a36): TŰZ élre ([2205]), hang 14, a póz MINDIG ([2094] 0x53 le / 0x54 jobbra / 0x55 balra), 2 kocka: 84f4/8539/857e - 1. kocka [2190] 0x67c6/0x67cc/0x67d2, a sprite 8 px-re az ásás irányába; 2. kocka +3, 4 px-re; utána 0. A >= 0x4ec0 kódok a lap alsó részéből: x = ((v-0x4ec0) % 0x500 / 3) * 16, y = (v-0x4ec0) / 0x500 * 32 + 472 (a lapon mérve; a pózsorok 600, 632, 664-nél).
-
-## 83. ÚSZÁS-ANIMÁCIÓ (a felhasználó jelezte: a kék szőrmóknak nincs úszó animációja) ✔ - main.cpp
-- Az állapotgép (28f0:0 tábla) úszó állapotai: 0x28 (lebeg, [2190] 0x24) -> LE 0x50 / FEL + mélyen ([209a] >= 3) 0x32 / BAL 0x4a / JOBB 0x40. Animált: 0x33 (fel, 0x18, a [2098] += -vy, 0x80-onként képkocka, 4 körben), 0x3c (jobbra, 0x1400, += max(vx, 0x20), 8), 0x46 (balra, 0x1900, -= min(vx, -0x20), 8), 0x51 (le, 0x518, += vy, 4). Átmenetek (3 kockánként egy képkocka, előre a 3./5.-ig vagy vissza -1-ig): 0x3e/0x41 (0x2d00), 0x3f/0x42 (0x2d12), 0x48/0x4b (0x2d09), 0x49/0x4c (0x2d1b), 0x32/0x34 (0x3200), 0x40/0x43 (0x3209), 0x4a/0x4d (0x3212), 0x50/0x52 (0x1418). Minden állapot elején: ha már nincs vízben ([209a] == 0 és kötél vagy nem víz-pont) -> 0x26 esés. Sprite: x = ((v % 0x500) / 3) * 16, y = v / 0x500 * 32, v = alap + 3 * [2096].
-
-## 84. PÁLYAVÁLASZTÓ (natív kiegészítés, a felhasználó kérte) ✔
-- A főmenüben az L billentyű (a menü alján "L LEVEL SELECT" felirat) megnyitja a választót: BALRA/JOBBRA +-1, FEL/LE +-5 (tartva ismétel), ENTER/TŰZ/SPACE indít, Backspace vissza. Pályaindex 0..0x50 (a világtérképes fő pályák, DATA01..DATA81); alapértelmezett érték az aktuális hely haladása. Az indítás ugyanaz, mint egy új játéké (világtérkép, bemutató, 5 élet); a mentést nem írja felül. Natív: Front::levelSelect, Front::pickLevel -> main.cpp beginLevel. Teszt: FURY_FRONT=1 FURY_KEYS="…,<t>:L,…" (a script L és b billentyűt is ismer).
-- (85) A 4-es típus (kék) buborék-fúvása (45c8) csak vízben működik: [209a] >= 2 (a felszínen nem); a natív eddig bárhol fújt. A buborék kezdőhelye az úszó póz szerint változik (DS:1c97.. táblák) - még nem átírva.
-
-## 86. CSOBBANÁS CSEPPJEI (1000:44ea / 4555) ✔
-- Indítás (44ea): ha a becsapódási sebesség [2062] >= 0x40: hang 10, a cseppek száma [199b] = (((vy-0x40)>>4)+1)*4. A 40 helyes tábla (DS:199d, 0x13 bájt/rekord, vége 0x1c95) szabad (+0xc == 0) helyeire: vx/vy = DS:c3cb (előjeles bájtpárok, a hely sorszáma szerint, foglalt helyen is lép), y = [1999]-1, x = [5591] (+15, ha a hátralévő szám páratlan). A számláló foglalt helyen is csökken.
-- [1999] = a VÍZ-TÉGLALAP y0-ja (a 490f után si a téglalapra mutat; [si+2]). Hívók: játékos b904 (csak ha az előző kockában nem volt vízben, [18ab]==0; [5591] = a doboz bal széle), entitás 3a18 (x = a sprite közepe - 7). Javítva: a natív korábban az entitás +2 mezőjét adta át.
-- Mozgás (4555, a főciklusban 0688, a 4210 után, a 49a4 előtt): x += vx, y += vy, vy++. Vége, ha y+2 >= pályamagasság, szilárd entitás (757b), terep (f78e) vagy víz (490f).
-- Rajz (a 1fd7-es általános rajzlista, dd8d): +8 = 0x250 (SPR99 256,14), +0xa = 1 bájt (8 px), +0xb = 2 sor, +0xd = 0x2a0 maszk (2 sorral lejjebb). Sorhossz 40 bájt (a 185e lövedék 0x20/0xc0 párjával bemérve).
-- Natív: Game::drops / splash / dropsStep (game.hpp), rajz main.cpp; újraéledéskor törlődnek (db1d). Teszt: FURY_TP=80,300 fury.exe <mappa> 3 99 kep.ppm (a cseppek a 97. kocka után). FURY_WATERDBG=1 kiírja a víz-téglalapokat. A demók változatlanok.
-
-## 87. A KÉK SZŐRMÓK BUBORÉKAI (1000:45c8 / 4772) ✔ - szó szerint
-- Indítás (45c8): [26e8]==1 (TŰZ; különben [13f4]=0), [558d]==4, [b803]==1, [209a]>=2 (víz alatt), [1fbf]==0, [1fb9] 4/5. Szabad hely a DS:c445 mutatólistán (20 rekord, 0x19 bájt, +0xc==0), dbde (rajzlistára, állapot 1).
-- Hang 0x16, ha [13f4]==0; utána [13f4] = 5 + (([2070]+[2072]+[b8eb]) & 3); mindig [13f4]--.
-- Irány: a [2094] (úszópóz) szerinti DS:1c97..1cb7 (dx, dy): 0x28 (0,0); 0x32-34 (0,-17); 0x3c/40/43 (25,0); 0x46/4a/4d (-25,0); 0x50-52 (0,17); 0x48/4b (-15,-15); 0x49/4c (-15,15); 0x3e/41 (15,-15); 0x3f/42 (15,15). Más pózban si a rekordra mutat ([si],[si+2] = a hely régi x,y-ja).
-- + véletlen: DS:c41b bájtpárok (40 db, 0x9c zárja), index [1c95] += 2. Kezdőhely ([5591]+7)*2, ([5593]+7)*2 (fél pixel), +0x17 = 0.
-- Mozgás (4772): vy--, vx a 0 felé 1-gyel; x = x2>>1, y = y2>>1. Találat: entitás +8 != 0, állapot 1..3, x >= ex-3, y >= ey-3, x <= ex+szél-8, y <= ey+mag -> +4 != 0: állapot 0xa; hang 0x15; +9--; <=0: állapot 2, 2608, pontszám. Különben f78e(x+1, y+1) szilárd -> vége; 490f vízben -> +0x17 = 1, marad; víz nélkül -> vége. Vége: ha +0x17 == 1: [1eaf] += 5; állapot 3.
-- Rajz (1fd7 lista): +8 = 0x160 (SPR99 256,8), 8x3, maszk +0xd = 0x1d8 (256,11).
-- Natív: Game::flames[20] / flamesStep(in) (game.hpp), pose2094 a main úszópózából; a korábbi közelítés (gombokból számolt irány, vízből kilépés nélkül, rajzolt gyűrű) helyett. A [1eaf] jelentése ismeretlen (bubbleScore). Teszt: FURY_FLAME=1 FURY_TP=80,360 fury.exe <mappa> 3 101 kep.ppm (kiírja a buborékokat).
-
-## 88. VÍZSZINT-VÁLTOZÁS (1000:0deb / 0f28 / 0a28) ✔ - emulátorral ellenőrizve
-- 24 pálya használja (FURY_WATERDBG=1 kiírja: "wlv ent ... sub ..."). Az entitás-alrekord +0x38/0x39 (+) és +0x3a/0x3b (-) minden kockában a [522b+2k] keretet tölti (32cf).
-- Init (0deb, az ed82 -> ef7c része: pályakezdés, újraéledés, bónuszból vissza): a keretek 0; minden víz-téglalapra a fájlbeli y0 ([523f+2k]) mentése, majd a felszín = az első (sorfolytonos) pont, ahol 11 egymás melletti lap-képpont [b8e9] színű; y0 = annak sora (ha nincs: y1+1). 0db8 (bónusz-mentés előtt): y0 = fájlbeli.
-- Kockánként (0667 -> 0f28, k = 0..9, a -1-es téglalap kimarad): keret > 0 -> apadás: ha y0 > y1, keret = 0; különben a y0 sor x0..x1-1 [b8e9] színű lap-képpontjainak száma; ha <= keret: keret -= szám, 12fe (képernyő: a sor [b8e9] -> [b8ea]), 09ef (sor a b943 listára, 0), y0++. Keret < 0 -> emelkedés: ha y0 <= fájlbeli y0, keret = 0; különben az y0-1 sor [b8ea] színű képpontjai; ha szám <= -keret: keret += szám, 139d (képernyő [b8ea] -> [b8e9]), y0--, 0a04 (lista, 1).
-- A lap (ütközés, 1405..140b síkok) a KÖVETKEZŐ kockában frissül (0664 -> 0a28 -> 10fa / 11fc, ugyanazzal a színfeltétellel).
-- [b8e9] = fájl 25428 (switchByte), [b8ea] = fájl 25429 (waterAir). A téglalapok sorszáma (0..9) a Level::waterIdx-ben (a -1-esek kimaradnak).
-- Natív: Game::waterInit / waterStep / waterApply, ovRam (lap) / ovDisp (képernyő) képpont-felülírások; solid / pixColor a lapot olvassa, a main a képernyőt rajzolja.
-- Ellenőrzés: emu\probe40.py (py 3.14, unicorn) -> emu\water_oracle.txt; natívban FURY_WATERLOG=1 (W sorok). A 2. demó (DATA36) mind az 53 változása kockára egyezik (2418..2471), a pálya eleji felszín mindhárom demón. A futás lassú (~1 óra a 2. demó végéig).
-
-## 89. ÜRESJÁRATI ÁLLAPOT (1-es, 1000:8710..9c0e) GÉPI ÁTÍRÁSSAL + pushPose ✔
-- native\tools\asm2cpp_idle.py: az emu\seg1000.asm 8710..9c0e (1526 utasítás, 234 címke) -> native\src\idle8710.inc (Game::idle8710). Utasításonként: ax/cx/dx, cmp -> (ca, cb), jcc -> goto, div cx 32/16; a DS-változók Game::IR/IW (2094/2096/2098/2190/18a3/189d/189f/18a1/1899/189b/513d/21ef/21f1 tagok; 2070/2072/2060/2062/209a/558d/b805/26e8 a játékállapotból). call 8318 = semmi (a main rajzol), f78e = F az entLayer=1 mellett (55a1: a d546 után), d25e = szinusztábla.
-- A változat ([18a3]) determinisztikus: d25e(pozíció + [189d]) mod 9 (3-as típus: 10); 4-es típusnál [1899] / [189b] (560a: aktív entitás a közelben, bal / jobb; a 2. ág az eredetiben +0x4e-t használ) felülírja; [189f] (ásás után 600) és [18a1] (úszás után 600) - mindkettő kockánként csökken (83aa/83b5).
-- 2-es típus fal mellett (8ce2): ha (x-8|x-9|x-10, y) szilárd: 1 px a fal felé, 6 kocka 0x4124, utána 0x4603 (a [2098] 0x65-től 0xc9-re ugrik, és amíg a fal szilárd, ott marad); ha a fal elmozdul: 0x4606..0x4612 tolás, majd vissza. Jobbra 0x5dc0 / 0x5dc3.. ugyanígy.
-- pushPose (3b51..3bcc): [2094] == 1 és [2098] >= 0xc8 -> [2190]; a 3b16 tolás 0x4603 / 0x4609 (x-1) és 0x5dc3 / 0x5dc9 (x+1) pózban gomb nélkül is tol, és a játékost nem mozdítja.
-- Main: S_SLEEP = [2094] == 1 (9c81: [2098] = [2096] = 0), kockánként g.idle8710(), kilépés ha [2094] != 1; rajz v = [2190] + 3*[2096] (>= 0x4ec0: a második sáv, y = 472 + ...). A régi idle_anim.hpp (rand) kikerült a fordításból.
-- Ellenőrzés: az 1-es típus 7. változata (0a27/0a2a/0a2d) és a 2-es típus fal melletti sorozata (6 x 0x4124, majd 0x4603) egyezik a probe25 emulátoros kimérésével; demók változatlanok. Teszt: FURY_IDLE=<típus> FURY_IDLEDBG=1 [FURY_WALK=+-N] fury.exe <mappa> 1 900 x.ppm. Tolható tömb melletti tolás élőben még nincs kipróbálva.
-
-## 90. LAUNCHER, MEGJELENÍTÉS-BEÁLLÍTÁSOK, SZŰRŐK, KONTROLLER (a felhasználó kérte) ✔ - src\video.hpp
-- Settings (fury_settings.ini az exe mellett, kulcs=érték): mode (0 ablak, 1 szegély nélküli teljes képernyő, 2 teljes képernyő a megadott felbontással), width/height, aspect (0 4:3 az eredeti monitor szerint, 1 8:5 négyzetes képpont, 2 egész szorzó, 3 kitöltés), filter (0 legközelebbi, 1 bilineáris, 2 éles bilineáris, 3 pásztázó sorok, 4 CRT = bilineáris + sorok), scanlines (0..100), vsync, launcher, pad_jump, pad_fire, pad_deadzone.
-- Video: ablak + SDL renderer + 320x200 stream-textúra; present() számolja a célt (aspect), szűr: bilineáris = SDL lineáris textúra-skála; éles = egész szorzós (ceil, max 8) nearest nagyítás célszövegre, onnan lineáris; sorok = 1 x 800 pixeles alfa-átfedő textúra (soronként 4 minta, a sor alja sötétebb) lineárisan nyújtva. Felbontások: előre megadott 4:3-ak + az SDL kijelzőmódjai (>= 640x480).
-- Gyorsbillentyűk (a launcherben, a menüben és a játékban is): F11 / Alt+Enter teljes képernyő váltás, F10 szűrő váltás (mentődik).
-- Kontroller (SDL_GameController, hot-plug): D-pad vagy bal kar (holtsáv 40%) = irányok; ugrás = FEL vagy a beállított gomb (alap A), tűz = a beállított gomb (alap X) vagy jobb ravasz; Start = Esc (menü); menükben A / tűz / Start = ENTER, B = Backspace, Y = L (pályaválasztó); bármely gomb = "bármely billentyű" (intro, demó).
-- Launcher (Front::launcher, a játék betűivel): indulás előtt, ha nincs pályaszám argumentum (run.bat nélküli paraméter), nem teszt mód és launcher=1. Sorok: start game, display, size, aspect, filter, scanlines, vsync, pad (név), jump, fire, launcher at start, quit. FEL/LE választ, BAL/JOBB állít (azonnal érvényesül, élő előnézet), TŰZ = start / léptet. Esc = kilépés. A beállítások a launcher bezárásakor és az F10/F11-nél mentődnek.
-- Teszt: FURY_FRONT=1 FURY_LAUNCHER=1 FURY_KEYS="120:d,128:r" fury.exe <mappa> 1 200 kep.ppm (launcher kép); FURY_VIDEOSHOT=<ppm> a végső, szűrt kimenetet menti (ablak nélkül is). Az alap kép- arány most 4:3 (korábban az ablakot 8:5-tel töltötte ki).
-
-## 91. SZÉLES KÉPARÁNY (16:9 / 21:9) NYÚJTÁS NÉLKÜL ✔
-- Settings::aspect 4 = 16:9, 5 = 21:9; a játéktér rajzszélessége 240 * képarány (4:3-as képpontaránnyal): 426 / 560 (Settings::canvasW, main MAXW = 560). A menük, átvezetők 320x200 maradnak (4:3, oldalt fekete).
-- A játéklogika a 320-as kamerát látja: camxL (g.camX2: lövedékek határa, sparkStep: a szikrák csak látótérben mozognak) - a demók változatlanok. A rajz kamera = camxL - (w-320)/2, a pálya széleire szorítva; ha a pálya keskenyebb a rajzszélességnél: középre ((lw - w) / 2, negatív is lehet; a csempe-ciklus 0-tól indul).
-- HUD: hx = (w - 320) / 2 eltolással középen. Kijárat-effekt (e539): a középső 320 oszlopon fut, oldalt fekete.
-- Video::present(px, w): a stream-textúra szélessége követi w-t; a cél-téglalap aránya 4/3 * w / 320 (8:5 = négyzetes képpont esetén 1.6); éles bilineáris: k = ceil(cél / w).
-- Teszt: fury_settings.ini aspect=4/5 + FURY_VIDEOSHOT; a PPM-kép szélessége a rajzszélesség.
-- JAVÍTÁS (a felhasználó jelezte: széles képen az eltűnő kövek csak közelről látszanak): az aktív entitásokat az eredeti a 320-as látótéren kívül nem rajzolja ([34] = 0, d6d7/d7ef, markDrawn). Széles képen a main a szélső sávokban a saját aktuális képkockájukkal (frameRect) rajzolja őket; a [34], az entitás-réteg (ütközés) és a játéklogika változatlan. Demók változatlanok.
-
-## 92. ÍVES CRT SZŰRŐ (filter = 5, a felhasználó kérte) ✔
-- Video::drawMesh: 32x24-es rács (SDL_RenderGeometry, SDL 2.0.18+), a csúcsok hordó-torzítással: pos = c * (1 - K * c_másik^2), K = 0,065 (az élek közepe a téglalapon, a sarkok 6,5%-kal beljebb); a textúra az éles (egész szorzós) nagyítás, lineárisan nyújtva. A pásztázó sorok ugyanazon a rácson, a vignetta (64x48 alfa-textúra, 0,7 * r^1,6) a téglalapon. Állítható: scanlines (0..100); F10 / launcher "crt curved".
-- Teszt: fury_settings.ini filter=5 + FURY_VIDEOSHOT.
-- Az ív mértéke külön beállítás (Settings::curve 0..100, alap 40; K = 0,16 * curve / 100; fury_settings.ini "curve"): a launcherben új "curve" sor (csak crt curved esetén aktív, 10-es lépések); a sorok közti távolság 13 px (20-tól), hogy 13 sor kiférjen.
-
-## 93. JÁTÉKMAPPA KERESÉSE (a felhasználó kérdezte: elég-e az exe mellé tenni a könyvtárakat) ✔
-- Sorrend: 1. a parancssor 1. argumentuma (ha nem üres), 2. fury_settings.ini "gamedir=" sora (ha van benne DAT\DATA01.BIN), 3. az exe mappája (ha van mellette DAT\DATA01.BIN), 4. a régi telepítés (D:/ai/visszaforditasok/Fury of the Furries). A run.bat most üres argumentummal indít (fury.exe "" %1), így az automatika dönt.
-- Az exe mellé kell: DAT, DEC, KMD, PIC, SND, SPR mappák (az eredeti telepítésből). A mentés (GAMEDAT.BIN) és a beállítások (fury_settings.ini) az exe mellé kerülnek. FURY_PRINTDIR=1 kiírja a talált mappát (stderr).
-- Tesztelve: exe melletti adatok (junction-ök), ini gamedir, tartalék, argumentum.
-
-## 94. AZ EREDETI INTRO (INTRO.EXE + INTRO.DAT) - ELEMZÉS FOLYAMATBAN (a felhasználó kéri: hű natív port, indításkor, a menü előtt)
-- A GO.BAT: intro -> lang -> fury.exe. Az INTRO.EXE (51 819 bájt, Borland C++ 1991, MZ, 0 relokáció) önálló program; a LANG.EXE a nyelvválasztó (a port mindig angol: DAT\MESSAGES.ENG).
-- INTRO.DAT (1 351 205 bájt) tároló: bejegyzésenként "2 bájt (méret/jelző?) + név\0 + adat". Nevek: INTRO.KMD (a zene, a név után tömörített: jelzőbájtos LZ - a "strings", "hard synth" szövegek résztömörítve látszanak), KALISTO.PAM / KALISTO.IMM (kép), KAL.SND, KALA.SND, ATMO.SND, VAISSEAU.SND, PRECRASH.SND, CRASH.SND, GROGN(2).SND, PAFORT.SND, PAMOYEN.SND, BIP.SND, TINY..TINY6.SND, GRAT(2).SND, TINYBYE.SND, BAD(2,3).SND, BAYON.SND, MOVIELI.LMO / MOVIELI.LMH, MOVIELO.LMO ... A SND-ek nyers AIFF-ek (FORM...AIFFCOMM a név után ~22 bájttal); a KMD / képek / filmek tömörítettek.
-- Az INTRO.EXE VESA SVGA módot kér (INT 10h AX=4F00), egeret kezel (INT 33h), Adlib-ot keres ("Adlib Card or FM shi?p not found!"). Az emu\run.py most FURY_EXE=INTRO.EXE környezeti változóval futtatja; emu\probe41.py (E2 osztály: INT 21h 2a/2c/44, Adlib-észlelés 0x388) - a 8 M utasításig még nem nyitotta meg az INTRO.DAT-ot (a VESA-válasz / a 4F00 hívás kezelése hiányzik).
-- Következő lépések: (1) a tároló és az LZ-tömörítés megfejtése (az eszköz az INTRO.DAT kibontása nyers fájlokba); (2) a kép- (PAM/IMM) és film- (LMO/LMH) formátum; (3) az emulátor VESA-támogatással, referencia-képkockák + OPL / hang időzítés; (4) natív lejátszó a Frontendben; (5) launcher kapcsoló.
-- 1. LÉPÉS KÉSZ (tools\introdat.py, tools\intro_lz.py, kibontva: intro_extract\): INTRO.DAT rekord = név (12 bájtos mező, a 13. NUL felülírhatja a 'v' jelzőt) + jelző (0x76 'v' vagy 0) + u32 kibontott méret + u32 tömörített méret + 1 módbájt (0 = LZSS, 1 = nyers) + adat; a következő rekord közvetlenül az adat után. 52 rekord, pontosan a fájl végéig. LZSS (Okumura): jelzőbájt LSB-first (1 = nyers bájt, 0 = 2 bájtos hivatkozás), gyűrűpuffer 4096, kezdő írási hely 4078, pos = b0 | ((b1 & 0xf0) << 4), hossz = (b1 & 0x0f) + 3; a kezdő puffertartalom nem számít. Minden tömörített bejegyzés pontosan a megadott méretre bomlik (INTRO.KMD 9962: a KMD fejléc 08 05 7f 00 01 02 03 04 ...).
-- Formátumok: .PAM = 768 bájt VGA paletta (6 bites); KALISTO.IMM = "LIBN" + u16 szélesség + u16 magasság + 1 bájt (0x20) + w*h nyers képpont (a Kalisto-logó 320x200, ellenőrizve); .LMH = filmfejléc: u16 képkockaszám, u16 szélesség (320), u16 magasság (200 vagy 48), u16 0, majd képkockánként u32 eltolás a .LMO-ba; .LMO = a képkockák (jelzőbájtos RLE / különbség - a képkocka-dekóder még megfejtésre vár). Filmek: MINTRO1..7 (.LMO nyers, .LMH, .PAM) + MOVIELI / MOVIELO (tömörített .LMO). Hangok: KAL, KALA, ATMO, VAISSEAU, PRECRASH, CRASH, GROGN(2), PAFORT, PAMOYEN, BIP, TINY..TINY6, GRAT(2), TINYBYE, BAD..BAD3, BAYON (nyers AIFF).
-- Hátra: a .LMO képkocka-dekóder; az INTRO.EXE főprogramja (a filmek / hangok / zene sorrendje és időzítése); VESA / egér / Adlib kezelés az emulátorban (az INTRO.EXE a "LIBSYS.ERR" megnyitása után hosszú számolásba kezd, az INTRO.DAT megnyitásáig még nem jutott: valószínűleg a PSP-környezet / a program neve vagy memóriafoglalás hiányzik).
-- 2. LÉPÉS RÉSZBEN (tools\intro_lmo.py): képkocka = u8 típus + u16 méret + adat. 0x10 = LZSS teljes kép (a fenti LZSS, pontosan a megadott hosszt fogyasztja), 0x00 = nyers (MOVIELI / MOVIELO 0. kép), 0x02 = az előző kép változatlan (1 bájt), 0x01 = különbség-kép: op-bájtok: 10nnnnnn = n képpont kihagyása (az egymás utáni kihagyások összeadódnak; a 0xbf = 63), 00nnnnnn = n nyers képpont következik, 01nnnnnn v = n db v színű képpont (n = 0: 64-nek vett). A sparse-különbség a sorokat 320-as lépésközzel követi (a MINTRO7 gyémánt-képén ellenőrizve: sorközi kihagyás = 5*63 + 1 = 316 stb.). Teljesen konzisztens (a kép pontosan a bájtok végéig, a végén csak kihagyás): MINTRO1, MINTRO2, MINTRO7, MOVIELO; több más képkockánál (MINTRO3/5/6, MOVIELI) a kimenet túlfut - ott van még egy ismeretlen op / feltétel. Az emulátoros futtatás (INTRO.EXE) a pontos szemantikát adja.
-- 2. LÉPÉS KÉSZ (az előző, "fill" feltevés HELYETT): az INTRO.EXE LZEXE 0.91-gyel tömörített (fejléc 0x1c: "LZ91"); tools\unlzexe91.py kibontja (emu\intro_unpacked.bin, 116 352 bájt: kód + adat; a DS = 0x156b0 a kibontott képen = 87728; a program elejétől: Borland C++ indítókód, "mov dx,156b"). A kibontásban a jelzőszó AZONNAL újratöltődik a 16. bit kivétele után (a stub szerint), a "01" hivatkozás: távolság = ((ah >> 3) | 0xe0) << 8 | al, hossz = (ah & 7) + 2 (0 esetén a következő bájt: 0 = vége, 1 = folytatás, egyébként +1).
-- A különbség-kép dekóder az eredeti rutinból (kibontott kép 0x153a0..0x15489; intro_unpacked.asm; tools\intro_lmo.py apply_delta): op b0, n = b0 & 0x3f, b1 = a következő bájt; ha az előző op "01" volt (jelző): kihagyás n (a jelző törlődik); különben b0 & 0x80: kihagyás n; b0 & 0x40: EGY képpont = n + (b1 & 0xc0) (b1 nem fogy el), jelző = 1 (a következő bájt = kihagyás); különben n nyers képpont. A ciklus a képpontszámláló >= szélesség*magasság-ig. MIND a 9 film MINDEN képkockája hibátlanul fogy el (bájtra pontosan, a végén pos == total), a MINTRO6 jelenete (három szőrmók) ellenőrizve.
-- LIBSYS: az INTRO.EXE a Kalisto-féle LIBSYS könyvtárra épül (LS_NbrAnims / Scenes / Blk / Sound / Mod / Music, FL_ANIM, FL_SCENE ...); a "LIBSYS.ERR" a hibanapló. A hangnevek táblája és a filmek sorrendje az adatszegmensben (DS:0x1405 "MINTRO1.." nevek, 89133). Emulátor: az INTRO.EXE a LIBSYS memóriafoglalásánál (No enough memory...) elakad, a 120 M utasításos futás sem nyitotta meg az INTRO.DAT-ot - a főprogram logikáját a kibontott kép statikus olvasásából kell kihámozni.
-- 3. LÉPÉS KÉSZ - AZ EREDETI BEVEZETŐ LEJÁTSZÓJA (src\intro.hpp: IntroDat / introUnpack / IntroMovie; Front::originalIntro a frontend.hpp-ban; audio: addSample / playSample / musicMem / musicGain; kmd: loadMem; Settings::intro + launcher "intro" sor; main: indulás előtt, ha nincs pályaszám argumentum és intro=1; teszt: FURY_FRONT=1 FURY_ORIGINTRO=1 fury.exe <mappa> 1 <vsync> kep.ppm, virtuális idő = vsync*1000/70):
-  - A forgatókönyv a kibontott INTRO.EXE 0x3528..0x40bc főfüggvényéből (emu\intro_unpacked.asm): c9a:731(n) = n kép/mp (period 1000/n ms), c9a:752 = várakozás a következő képkockáig (ref = most), 72c:11eb = lineáris paletta-áttűnés ms alatt (null = feketébe), c9a:685 = billentyű (0x11b Esc = megszakít), 3388(képkocka, jelenet) = hangesemény-tábla (DS:0x94 hangnevek, DS:0x2c4 (képkocka, hang) párok jelenetenként), 40b:3d3 = hang lejátszása, 476:109 = zene (INTRO.KMD).
-  - Menet: (1) Kalisto: KALISTO.IMM (320x200, +9 fejléc) + .PAM, fade-in 500 ms, hang KAL, MOVIELO (36 kocka, 20 kép/mp) majd MOVIELI (21 kocka, 15 kép/mp, a 0-s szín átlátszó, a 4. képkockánál KALA) a képernyő y = 160 sorában (a 48 soros csík; az eredetiben mode-X lapváltás y = 160 / 460), 2 s várakozás + legfeljebb 2 s billentyűre, fade-out 1000 ms; (2) MINTRO1 (0. kép, fade-in 500 ms, az 1..n-1 képkockák HÁROMSZOR, 20 kép/mp), majd MINTRO2 (1..99, hangesemények a 0. jelenetből: 1 -> VAISSEAU, 79 -> ATMO), fade-out 500 ms; (3) MINTRO3 (20 kép/mp, 1. jelenet), MINTRO4 / 5 / 6 (15 kép/mp, 2. / 3. / 4. jelenet), MINTRO7 (3 kép/mp, 5. jelenet), a végén legfeljebb 3 s billentyűre; zárás: 2000 ms fade-out (a zene hangereje vele együtt), a film a képernyő-pufferbe dekódol (a különbség-képek az előző állapotra épülnek). Esc / Start: megszakítja (300 ms fade).
-  - Az INTRO.DAT az exe melletti játékmappában kell legyen (A.dir/INTRO.DAT); ha hiányzik, a bevezető kimarad. A launcherben "intro on/off". Ellenőrizve: a Kalisto-logó (betűk, csillogás), a bolygó, a sivatag, a roncs, a szőrmókok jelenetei megjelennek; a teljes bevezető ~55 mp.
-- JAVÍTÁSOK (a felhasználó jelezte: fekete ív a bolygó körül; a hang nem az igazi):
-  - LZSS gyűrű kezdeti tartalma: az eredeti dekódoló (f50:797) a gyűrű első 0xfee bájtját SZÓKÖZZEL (0x20) tölti fel (rep stosw 0x2020); az addigi 0 miatt a MINTRO1 0. képén 256 képpont fekete lett (a bolygó peremén lévő ív: a hivatkozások a még nem írt gyűrűre mutattak). intro.hpp / intro_lz.py: init 0x20. (A DAT-bejegyzéseknél ez nem számított.)
-  - .SND bejegyzés: u32 méret (BE) + u16 mintavételi frekvencia (BE: 11000 / 8363 / 5563 / 4283 Hz) + u16 (0xffff) + minta; a KAL.SND mintája egy AIFF ("FORM"), az összes többi NYERS előjeles 8 bites PCM (az addigi AIFF-olvasó ezeket eldobta, csak a KAL szólt). Audio::addRaw. A zene üteme azonos (a PIT-osztó [63c] = 0x5d39 ≈ 50 Hz, mint a játékban).
-  - FURY_DEBUG=1 kiírja a betöltött intro-hangokat (név, minták száma, frekvencia).
-
-## 95. ANDROID-PORT (a felhasználó kérte, 2026-11-28) ✔ (lefordul, eszközön még nem kipróbált)
-- Kész APK: `D:\ai\compiled\Fury of the Furries\FuryOfTheFurries.apk` (arm64-v8a, armeabi-v7a, x86_64; debug kulccsal aláírva, közvetlenül telepíthető; ~8,4 MB, a játékfájlokkal együtt).
-- Építés (Gradle nélkül, offline, a Tristan port módszerével; NDK r27c, SDL2 2.30.11 forrás: `D:\ai\workdir\tristan\SDL2`):
-  `sh native/android/build_native.sh` (libSDL2.so + libmain.so -> android/app/jniLibs), majd `sh native/android/build_apk_manual.sh` (javac, d8, aapt2, zipalign, apksigner).
-- Csomag: `org.furyport.fury`, `FuryActivity` (SDLActivity), fekvő tájolás (sensorLandscape), teljes képernyő.
-- Játékfájlok: az APK `assets/fury` mappájában (DAT DEC KMD PIC SND SPR + INTRO.DAT, lista: `files.txt`, utolsó sora időbélyeg). Első induláskor (és minden új APK-nál) a belső tárba másolja (`<belső>/game`, jelző: `.files`). Ha az `Android/data/org.furyport.fury/files/DAT/DATA01.BIN` létezik, azt a mappát használja.
-- Beállítások (`fury_settings.ini`) és mentés (`GAMEDAT.BIN`): `userDir()` = Androidon a belső tár, asztalon az exe mappája.
-- Érintőgombok (`video.hpp` Touch, a Pad-be olvasztva, így a menükben, a launcherben és játékban is működnek): bal lent 8 irányú kereszt (fel = ugrás is), jobb oldalt egymás alatt tűz (piros) és ugrás (kék, menükben választ is), bal fent menü (= Esc). Érintés a demóban / "nyomj gombot" képernyőkön = gomb. Az Android vissza gombja = Esc (SDL_HINT_ANDROID_TRAP_BACK_BUTTON).
-- Asztalon az érintőgombok az első érintéskor jelennek meg (érintőképernyős gépen); teszt: `FURY_TOUCH=1` + `FURY_VIDEOSHOT`.
-- Nyitott: eszközön nem próbáltam (nincs csatlakoztatott telefon / emulátor-rendszerkép); a launcher "display" és "size" sora Androidon hatástalan.
-
-## 96. KÖTÉL 1024 KÉPPONT FÖLÖTT (a felhasználó jelezte: 2. pálya, zöld szőrmók, x=1023-nál megakad, utána a pálya eleje látszik) ✔
-- Ok: a rope.inc a játékos helyzetét `s16()`-tal (előjeles 16 bit) írta. x*32 > 32767 (x >= 1024) esetén negatív lett (pl. -965), a kamera és az ütközés a pálya elejére számolt.
-- Az eredetiben a helyzet előjel nélküli szó (2048 képpontig). Javítás: `u16()` a p.xf / p.yf írásokban (rope.inc), és a 0x2070 írás (idle8710) `(uint16_t)`.
-- Teszt: `FURY_ROPE=x,y [FURY_ROPE_END=n]` (3-as típus, odatétel a 30. kockán, JOBB+TŰZ). 2. pálya 980,140: a lengés átmegy az 1024-en (x 1037..1087), a kamera követi. Demók változatlanok (DATA53 883-ig, DATA36, DATA25 végig).
-
-## 97. BÓNUSZ-ÁTMENETEK ELSÖTÉTÜLÉSE (a felhasználó kérdezte: van-e effekt a bónuszpálya kijáratánál) ✔
-- Az eredetiben a bónusz kijárata (689c/69a2 -> [1fb9]=0xe, e8a6) NEM a kijárat-effekt (e539, csak a 6-os állapot). A 63 kockás várakozás alatt minden kockában 10970: a teljes paletta elsötétül (DAC = szín * [21ed] >> 6), a játékos áll. Ugyanígy a bónuszba lépés (0xa, e79a) és a bónuszban lejárt idő (0xd, e888).
-- A natívban eddig csak a várakozás volt meg. Most a main.cpp a pendWait alatt a teljes képet (állapotsorral együtt) 6 bites DAC-pontossággal sötétíti.
-- Teszt: FURY_TP=968,200 FURY_TP2=80,8 fury.exe <mappa> 62 <kocka> (62 -> 163 bónusz, f79 belépés, f208 kijárat, f271 vissza a 62-re).
-
-## 98. VERZIÓSZÁM (a felhasználó kérte) ✔
-- Az egyetlen hely: `native/src/version.hpp` (`FURY_VERSION "1.0.0"`, `FURY_VERSION_CODE`). Megjelenik a launcher címsorában ("fury of the furries v1.0.0"), az ablak címében (a játék közben is: "Fury v1.0.0 - palya ...") és az Android APK versionName / versionCode értékében (build_apk_manual.sh innen olvassa). Új kiadásnál itt kell átírni, majd build.bat + az android build_native.sh / build_apk_manual.sh.
+- Ghidra 12.2 + JDK 25 (Temurin) installed; Ghidra: tools\ghidra-dl\ghidra_12.2_PUBLIC
+- WARNING: the Claude app virtualizes AppData -> Ghidra throws an OSGi error. Fix: JAVA_TOOL_OPTIONS -Dapplication.settingsdir/cachedir (D:\ai\workdir\ghidra-settings, ghidra-cache), see tools\ghidra_import.bat
+- ghidra-project\ : FURY.EXE imported+analyzed. tools\ghidra_export.bat -> decomp\fury_decomp.c (373 functions) and fury_asm.txt
+- Next: look for loader/decompression routines ("byt4", .KMD/.BIN file-open strings, INT 21h ah=3Dh)
+
+## 4. DAT/DATA*.BIN format (DECODED from the FURY.EXE 1000:1d4c.. routine, fury_decomp.c ~2740-3100)
+- The file name is built at runtime: "dat\" + number + ".bin" (NN = level/room number).
+- 4-byte tag: "byt4"(172 files) / "byte"(3) / "byt3"(3) / "byt1"(3) / "comp"(0 here, variant with 16-bit elements). Each tag performs different initialization after decompression (byt4: clearing the entity-slot tables, records of size 10x10x0x9e).
+- Compression (tools\unrle.py): 16-bit LE counter n: 0 = end; n>32000 -> (n-32000)x repeat of the next byte; otherwise n literal bytes.
+- ALL 188 files decompress flawlessly (each file ends exactly at the 0 counter). byt4 decompressed is almost always 25518 bytes (fixed-size record).
+- Decompressed header (hypothesis, from data): u16 width, u16 height (e.g. 78x13, 46x21, 20x13), then width*height 2-byte cells (tile id + attribute). The remainder (~23 KB) is entity/enemy/object data - still unknown.
+- Output: extracted\DAT\DATAnn.raw
+- Next: clarify the tileset (DEC*.LBM tile size) and the meaning of the cells; find the KMD loader (0x3c create/0x3d open around 1000:1d4c, 1000:2f35).
+
+## 5. Level rendering (CONFIRMED)
+- DATAnn.raw: u16 w, u16 h, then w*h cells in ROW-MAJOR order, cell = 2 bytes (col,row) on the DECORxx.png sheet, 16x16 tiles (sheet 320x400 = 20x25 tiles). (0,0) = empty.
+- tools\render.py <DATA number> <DECOR number> -> extracted\level_NN_decMM_r.png ; DATA01 + DECOR01 = recognizable desert/rock level (78x13 tiles).
+- Still unknown: which DATA uses which DECOR sheet, background (sky), the remaining ~23 KB (entities), CDATA.BIN (collision), meaning of KMD (sound/music? 22 files, "KMD" = music module?), animated tiles.
+
+## 6. Further findings
+- KMD = music module (FURY.EXE contains a "kmd\*.kmd" list: desert, forest(foret), village, montagne, chateau, machine, intro2, fin...). Not level data!
+- DAT\MESSAGES.ENG/FRA/DEU/ESP/ITA/FRE = text files ("TINIES II" - the game's working title), plain text.
+- CDATA.BIN (8373 B), FDATA.BIN (600 B), SDATA.BIN (708 B): signed byte pairs (dx,dy) -> probably motion paths (enemies/jump/fall). NOT collision (my earlier guess seems wrong). Not proven.
+- DEMO1-3.BIN: demo recording (keyboard playback?), GAMEDAT.BIN 20 bytes (0xe9 fill).
+- The decompressed DATAnn.raw is a memory image (file offset = memory offset in the loader segment): 0: map (w,h,cells), 2032..7962 zeros (for DATA01; the buffer behind the map), from ~7962 158-byte (0x9e) records (entity-like, with ffff fields). The loader clears 10x10 records of size 0x9e from 0x5cfe -> this is the runtime entity table.
+- Still missing: collision, entity record fields, DECOR assignment (the DATA files do not clearly carry it), physics, AI -> these require line-by-line reading of the FURY.EXE game-logic routines (373 functions, 16-bit, unnamed).
+
+## 7. Engine structure (while reading)
+- FURY.EXE: hand-written assembly, ~370 functions according to Ghidra, code segments: 1000 (243 funcs), 89fa (87), 9c1f (24), 8dd3 (16), 2353 (data+self-modifying code: 0x9090 NOP patching).
+- Global flags, no parameter passing: input (keyboard/joystick port 0x201) -> [0x1f91..0x1f97] directions, [0x26e8] fire; 1000:4302 collects it, 1000:43bf is the joystick reader.
+- EMS (INT 67h) paging + sound far calls (9000:cb5a) -> the port cannot be 1:1, behavior must be replicated instead.
+- tools\allmaps.py: renders every level (extracted\levels\*.png, levels_index.txt) - DECOR sheet selection is heuristic, UNRELIABLE (level_005 garbled) -> the level->sheet assignment must be read from code/table.
+
+## 8. DYNAMIC ANALYSIS (emu\run.py) + the level memory map
+- emu\run.py: Unicorn-based 16-bit DOS emulator for FURY.EXE (venv: tools\venv, unicorn+capstone). Stubbed INT 21h (files), 10h, 16h, 67h (no EMS), ports 0x3da/0x201/0x60, timer IRQ (INT 8) injection per slice, old vector = IRET stub (f000:0). Runs through the intro up to the demo (demo1.bin, data53.bin, spr, decor06).
+  Usage: cd emu; ..\tools\venv\Scripts\python.exe run.py <max instructions>
+  Memory-write watcher: Emu(watch={linear address: label}) -> prints who wrote it (cs:ip).
+- LEVEL MEMORY MAP: according to the loader (1000:1f26) the decompressed DATAnn (25518 = 0x63ae bytes) is copied to offset 0x5595 of the DS (0x2907) segment. => raw offset X = DS:(0x5595+X), i.e. Ghidra DS offset − 0x5595 = field in the level file.
+- E.g. [0x74ad] = raw[7960] (u16) = WORLD INDEX 0..9 -> DECOR = index+1 (1000:1c6b), music (08be), sound/misc (f88f). Value 0..9 in all 188 files. 0x74af = raw[7962] = start of the entity records (SI=0x74af in many routines).
+- tools\allmaps.py now uses the correct DECOR: extracted\levels\level_NNN.png -- VERIFIED (level_053: factory level flawless, including the background).
+
+## 9. Emulator status / to-do
+- emu\run.py in fast mode (debug=False) ~7M instructions/s; by 300M instructions the demo (data53) loads, but level play does not start yet: sampling shows ~87% of the time is spent in the 1000:fb04-fb29 timer-sync loop (17a counter mod 0x72 == 0x6d). Suspicion: the PIT reprogramming/timer model or the missing keyboard IRQ (INT 9 / port 0x60) blocks the demo/menu from advancing.
+- To-do: INT 9 injection (keyboard), PIT (port 0x40/0x43) modeling, then identify the map-reader routines (collision) with probe1.py.
+- Android: the final C++/SDL2 reimplementation can also be built for Android (SDL2 supports it); until then a DOSBox-based solution (Magic DOSBox, DOSBox Pure) or js-dos in a browser can be used.
+
+## 10. Emulator fixes + first gameplay findings
+- Emulator bugs fixed: (1) the timer IRQ never saw IF=1 within a slice round (CLI/STI aliasing of the sync loop) -> single-step until IF=1; (2) Unicorn native crash due to self-modifying code -> mu.ctl_flush_tb() after every slice (slower: ~0.7M instructions/s). Now the demos (demo1,demo2: data53, data36...) run through 400M instructions. Run: emu\probe6.py <instructions>, map readers: emu\probe1.py.
+- INT 0 (divide error) occurs at 1000:70de (IDIV BX, BX=0 - 70c0 vector-length routine) - may be an emulation discrepancy, keep an eye on it.
+- ENTITY TABLE: DS:0x7613 .. 0xb803, 10 records, stride 0x698 (=1688 B) -> level-file raw offset 0x7613-0x5595 = from 8318. Fields (within a record): +0x00 byte (direction/type flag), +0x01 byte, +0x0c word (state: 0=inactive, 1..3 active), +0x48/+0x4a (x,y top-left?), +0x4c/+0x4e (x,y for the other direction), +0x56 word = frame index; the frame records start at record +0xb2, every 0x9e (158) bytes: [0]=x0 (−1 = none), [2]=y0, [4]=x1, [6]=y1 (bounding box).
+- PLAYER-ENEMY COLLISION: 1000:757b (byte[SI]==0 branch) and 1000:75eb (byte[SI]==1 branch): the player's (DS:0x21ef, DS:0x21f1) position is compared with the record's bounding box -> AL=1 on a hit. This must be ported.
+- Further map readers (tile collision/rendering candidates): 1000:0ef1, 1000:1433, 1000:f7d3, 1000:236d(init), 1000:f851.
+- Next: analyze 0ef1/1433/f7d3 (tile collision?), player physics (writers of the 0x21ef/0x21f1 movement routine), enemy movement (CDATA/FDATA paths).
+
+## 11. MAP ROW LENGTH = 78 (fixed!)
+- The map buffer is a fixed 78 (0x4e) cells wide (1000:5cb2: index = y*0x4e + x, base DS:0x5599, 2 bytes/cell); the header w,h is only the level's real size. Max 78x51 = 3978 cells = raw[4..7960). The earlier render (stride=w) was wrong for levels not 78 wide; tools\allmaps.py fixed (extracted\levels\*). level_050 (46x21, ice) verified.
+- 1000:5c91 = tile renderer: cell(a,b) -> (col,row) on the DECOR sheet (16x16).
+- 1000:0dd9 (+0ef1...) is NOT tile collision: it checks the enemies' (DS:0x74d3) line pixel by pixel in the VGA planes (segments 4092/4892/5092/5892) for a color index ([0xb8e9]).
+- Tile-collision candidates: 1000:f7d3 (7500 reads), 1000:5ebe, 1000:0abf (to be analyzed).
+
+## 12. GAMEPLAY RULES (read from code)
+- Tile identifier = the cell's 2 bytes: AL = column, AH = row on the DECOR sheet (the cell content is the tile itself).
+- COLLECTIBLES (1000:5eab, cell at tile coordinate [0x2188],[0x218a]): AL==0 and AH==1 = COIN (replaced with the empty tile [0x518d]; counter [0x1837]++, at 100 coins +1 life ([0x1ef7], max 99) and [0xc]=1; sound 2); AH==3 = bonus (score [0xb8eb] += 900 (0x384)); AH==2 = extra life (lives [0x1ef7]++, max 99). Other cell: no pickup.
+- COLLISION (1000:f78e "is the pixel at (x=[0x21ef], y=[0x21f1]) solid?" -> AL=1 solid, 0 free): out of bounds: x<0, y<0, x>=[0x2194] -> solid; y>=[0x2198] -> free (falling). Tile rules (AL=column, AH=row): AH==3: AL<=4 -> free, otherwise pixel test; AL==0: AH==0 -> pixel test, AH 1..6 -> free, AH>6 -> pixel test; AL==1: AH 4..6 -> free, otherwise pixel test; everything else: pixel test.
+- PIXEL TEST: the 4-bit color c of the tile pixel (DECOR sheet): c==0 -> SOLID; c 1..7 -> free; c>=8: free if c < [0x74b3] (raw[7966], byte), otherwise solid. (The (0,0) tile is entirely color 7 = transparent "sky" -> an empty cell is free.)
+- Screen/helpers: [0x2194]/[0x2198] = level width/height in pixels; [0x2196] = screen row length in bytes.
+
+## 13. Level header fields and collision check
+- raw[7960] u16 = world (DECOR=+1); raw[7962] u16, raw[7964] u16 = PLAYER START POSITION (x,y in pixels; DATA01: 48,144 - on the left ground, verified); raw[7966] byte = solidity threshold (9..13); raw[7968..] = (x,y,type) triple records (exit/checkpoint? - to be analyzed).
+- tools\solidmap.py <n> -> extracted\solid_NN.png: using the extracted rules, solid pixels in red, start point in green. solid_01: ground, floating blocks, pedestals are solid, columns/background are free -> the rules are plausible.
+
+## 14. PLAYER PHYSICS (partial, 1000:77fe and around)
+- State structure (DS): position in pixels [0x2078]=x, [0x207a]=y; fixed-point [0x2070]=x, [0x2072]=y (pixel<<5, i.e. 1/32 pixel); velocity vx=[0x2060], vy=[0x2062] (1/32 px/frame); [0x2064] = copy of vy/jump helper, [0x2090] = animation/jump step.
+- Input flags (collected by 1000:4302): [0x1f91]=left, [0x1f93]=right, [0x1f95]=up/jump, [0x1f97]=down; [0x26e8]=fire.
+- 1000:77fe (velocity update, if [0x209a]==0): if not "on ground" ([0x206e]!=1) -> vy += 8 (gravity). Right: vx += 9, left: vx -= 9 (on a slope [0x557d]!=0 -> ∓6 correction). Jump: [0x1f95]==1 and [0x206e]==1 -> vy = -(|vy|) ... vy -= 0x5a (90) (if [0x140e]!=0: vy = -0xba); on a slope +0x43.
+  Damping: vx,vy,[0x208a] *= BX/100, BX=0x62 (98%), on ground ([0x206e]!=0) 0x5f (95%), on a slope 0x62. If on ground and |vy|<0x20 -> vy=0.
+  Limits: vy ∈ [-0xb0, +0xd0], vx ∈ [-0xd0, +0xd0] (except [0x558b]==1 -> vy is not limited).
+- 1000:77b1 (slope check): is the point (x>>5, (y>>5)+8) solid? if so: x+1 free -> vx += 6; x-1 free -> vx -= 6.
+- 1000:5733: vertical downward scan (column from x=63, y increasing) - ~10000 calls/demo: ground search/shadow.
+- 1000:7045-7091: moving platform carries the player (record +0x48/+0x4c, +0x4a/+0x4e difference -> [0x2078]/[0x2070] += difference (<<5)).
+- Still missing: position integration (vx,vy -> [0x2070/72]) and the order of horizontal/vertical collision resolution, state machine ([0x1fb9] state code, [0x1fbf], [0x1875]).
+
+## 15. COLLISION RESOLUTION AND POSITION (emu\probe8.py: who writes [2070/72/60/62/6e])
+- The player is a ~16 px wide BALL-like creature with an 8 px radius: it checks the ground at +8 px below the center (f78e).
+- 1000:5733 / 5712 / 5828: setting the GROUND FLAG [0x206e]: tests points x, x+1, x+2 ... along the foot row (y>>5)+8 with f78e; 5828 -> [206e]=1 (on ground), 5712 -> 0.
+- 1000:7e00 VERTICAL RESOLUTION (if vy>=0, falling): checks the ground with 5712; if it penetrated: y_fix = (((y_fix>>5)-1)<<5)+0x10 (1 px upward to the half-pixel center, repeats while not free), then BOUNCE: vy = -vy (if positive) * 80/100 (restitution 0.8); [0x557f/0x5581] side-contact flags.
+- 1000:7ee1.. HORIZONTAL RESOLUTION: 81ff = push-out distance (max [18ab]=8 px) in the [18af],[18b1] direction (1,0 / -1,0 / ...), after a hit x_fix = ((x_fix>>5) ± push)<<5 + 0x10, vx = -vx*80/100 (0.8x rebound off walls too).
+- 1000:81ff: "how deep is the penetration" meter: steps with f78e in the given direction for max [18ab] pixels.
+- The fixed-point position pixel center = (pixel<<5)+0x10 (i.e. half a pixel): x_px = x_fix>>5.
+- Moving platform (1000:7045), pushable block (1000:3d8b, entity @0x204f), launch/throw (1000:ce6d: angle [0x2066], sin/cos tables d25e/d27f, vx=cos*..., 0x280=640 scale) are separate routines.
+- Not found yet: the exact location of the vx,vy -> x_fix,y_fix integration (probably 1000:79c6/7a..., the "fx 79f0 / fy 79fa" writers, or the 8062/807d vertical branch), and the state machine.
+
+## 16. POSITION INTEGRATION = 1000:79c6 (FOUND)
+- If the state [0x1fb9] <= 5 (alive/normal): x_fix += vx ([0x2060]); y_fix += vy ([0x2062]) (per frame, no dt); [0x208a] += [0x2088]; [0x2068] = [0x2066] + [0x208a] (the last three are rotation/angle-like helper values).
+- If vy != 0: done (vertical resolution happens on the 7e00 branch). If vy == 0 and the old position (x, y+8) is solid (was standing on ground): SLOPE FOLLOWING: scans downward at the new x (y+8, y+9, ... y+15, 8 probes); at the first free point it moves k px down (y_fix += 0x20*k), so it sticks to the ground going down a slope; if all 8 are solid (steep incline), side probes (x±1..3 at the old point); if solid there: vy = |vx|, y_fix += |vx|.
+- Summary frame order (player): input -> 77fe velocity (gravity/acceleration/jump/damping/limits) -> 79c6 integration + slope following -> 7e00 vertical resolution+bounce -> horizontal resolution+bounce (7ee1..) -> 5733 ground flag -> 5eab collectibles -> 757b/75eb enemy hit.
+
+## 17. GAME STATE [0x1fb9] (partial; ✔ = directly from code, ? = inference)
+- 0 = initial state (1000:6d6e, after level load) ✔; 6 = level start/entry (1000:68c5) ✔; <=5 = normal play (physics runs only then: 77fe/79c6 `[1fb9] <= 5`) ✔; 0xa = death animation (4a20/696f, collision) ?; 0xb = falling off the bottom of the level (6623: (y>>5)-7 >= [0x2198]) ✔; 0xc = [0xb8eb]==0 AND state==5 -> "expired" (2839); [0xb8eb] is probably a TIME/ENERGY counter (the row-3 bonus tile adds +900: TIME BONUS?) ?; 0xd (2846), 0xe (69a2), 0x10 (4d8d), 0x11 (4cb9) = further end/transition states (level end, game over) ?
+- [0x21ed] = 0x3f (63) before every death/transition: fade/wait counter ✔. [0x1fbf], [0x1fc1], [0x1875] = further state flags (animation running / input disabled) ?.
+- State-changing functions: 2825, 49a4, 4c87, 4d4e, 65f8 (in 4 places), e1f6 (8 INCs: the state stepper).
+- To-do: line-by-line reading of 1000:65f8 (586 instructions, main level state machine) and 1000:e1f6; damage/lives: [0x1ef7] (lives), [0xc] byte (life-pickup flag).
+
+## 18. 1000:65f8 = PER-FRAME WORLD INTERACTION (✔ from code)
+- Player bounding box: top-left (x=[0x5591], y=[0x5593]) in pixels, size 16x16 (+0xf). ([0x2078/7a] is the center; [5591/93] = the box corner.)
+- Only if [1fb9] <= 5 and the entity@0x204f +0xc byte != 0 (player alive). Order:
+  1. FALL: (y_fix>>5)-7 >= [0x2198] (level height px) -> call 54ff, state [1fb9]=0xb, [21ed]=0x3f.
+  2. 5 rectangles DS:0x754b..0x7573 (8-byte record: x0,y0,x1,y1 u16 = pixel) = LEVEL FILE raw[8118..8158): if the player box intersects -> [1fbf]=4 (presumably EXIT/goal zone), [1efb]=y1 saved.
+  3. 20 rectangles DS:0x7573..0x7613 = raw[8158..8318) (8 bytes/record, -1 in the first field = none): intersection -> [1fbf]=1 (DAMAGE/deadly zone: spikes, water...) and if [208c]/[208e]!=0 then [208c]=3.
+  4. 8 projectiles/moving hazards DS:0x51bb..0x521b (12 bytes/record; [+8]>0 active; position/4+3 tolerance ±9 px) hit -> [+8]=-1 (consumed), [1fbf]=1.
+  5. ENTITY TABLE (DS:0x7613..0xb803, 10 entries, stride 0x698): active ([+0xc] 1..3), [+1] byte flag nonzero, [+0x34]!=0; vulnerability depends on the player's direction ([0x558d]: 1..4): [+1] bits 2/8/4/1 required (1=up? 2=down? ...) -> box intersection with the frame box ([+0xb2 + [+0x56]*0x9e]) and the [+0x48],[+0x4a] position -> pixel collision with f78e (6805).. (continuation: 1000:6808+ not read).
+- Level-file map extended: raw[7960] world; [7962..7966] start pos+threshold; raw[7968..8118) = ? (probably more records: checkpoints/ collectible list); raw[8118..8158) = 5 goal zones; raw[8158..8318) = 20 hazard zones; raw[8318..) = 10 entities (0x698 B).
+- [0x1fbf] = the player state flag: 1 = hurt/dying ✔, 4 = goal zone ✔ (assumption about the meaning).
+
+## 19. DETAILED LEVEL-FILE MAP (raw offset = DS offset - 0x5595)
+- 7960 u16 world | 7962,7964 u16 start x,y (px) | 7966 byte solidity threshold
+- 7968..7998: 5 PORTAL/DOOR records (6 bytes: x, y, target; DS 0x74b5..0x74d3; the 16x16 player box intersects the (x..x+15?, y) point): if target bit15=0: NEW LEVEL/TRANSITION: [0x558f]=target, [1fb9]=6 (level load), vx=0; if bit15=1: ROOM CHANGE via [0x5373+idx] (512-byte "visited" flags): if not visited yet -> flag=1, [0x558f]=target&0x7fff, the start position (74af,74b1) = the associated saved point (DS 0xb923 table, -1 = none) or the player position aligned to 8 px (CHECKPOINT), if [BX(0xb937)]!=0 -> death animation [1fb9]=0xa ([558c]=1) otherwise [1fbf]=0xa. (Here [5225]!=0 -> [1fb9]=0xe.)
+- 7998..8038: 5 records of 8 bytes (DS 0x74d3..): examined by the 1000:0dd9 pixel line (x,y,x_end,..): YELLOW/color-based lines (laser/rope?) - to be analyzed
+- 8038..8118: 10 records of 8 bytes (DS 0x74fb..0x754b): handled by the 65f8 branch around 6a20 - to be analyzed
+- 8118..8158: 5 goal zones | 8158..8318: 20 hazard zones | 8318..: 10 entities x 0x698.
+- DATA01: portals (1208,136)->1, (1224,136)->1, (8,168)->0x8063 (at the left edge: bit15 -> room 0x63 = 99 - "back/start room"?).
+
+## 20. MORE ZONE TYPES (1000:65f8 continued ✔)
+- raw[8038..8078) = DS 0x74fb..0x7523: 5 TELEPORT zones (8 bytes: x, y, target_x, target_y; the player box contains the (x,y) point): [1fbf]=3; target = (target_x-8, target_y-8) -> [0x1f01],[0x1f03]; vx=vy=0 (the player is moved to the target). raw[8078..8118) (DS 0x7523..0x754b) = still unknown records.
+- raw[25432..25482) = DS 0xb8ed..0xb91f: 5 WIND/CONVEYOR zones (10 bytes: x0,y0,x1,y1,flags): if the box intersects (and flags bit15=0): [21ae]=1 and velocity changes EVERY frame according to flags&7: 0: vy+=6 (down), 1: vx+=6 (right), 2: vy-=6 (up), 3: vx-=6 (left), 4/5/6/7: the same with 12 (strong). -> fan/air current/conveyor.
+- raw[25218..25432): DS 0xb817..0xb8ed: three kinds of 8-byte zone groups -> [0x187d] = zone identifier (group0: 0..4, group1: 5+idx, group2: 10+idx, group3 0xb88f..: ...): probably switches/pickup items (if [187d]==-1, i.e. none active yet).
+- End of level file: raw[25432..25518): wind zones; DS 0xb923.. (not in the file? the 0xb937/0xb923 tables are the exe's own data).
+
+## 21. BROWSER PROTOTYPE (port\) - FIRST PLAYABLE PORT
+- Files: port\index.html, port\game.js, port\data\ (levels.json = 166 levels, decorNN.png/.idx = sheets + 4-bit color indices). Export: tools\export_web.py. Launch: port\start.bat (local server http://127.0.0.1:8765), ?level=N in the URL.
+- Implemented: tile rendering (row length 78), pixel collision (f78e), physics (77fe: gravity 8, acceleration 9, jump -90, damping 98/95%, limits), integration+slope following (79c6), bounce 0.8 (7e00 / horizontal), coin/life/bonus pickup, hazard/goal/teleport/portal zones, wind zones, fall death; dbg: solid area + zones visible. Touch buttons for Android (pointer:coarse).
+- COORDINATE CONVENTION (experimentally verified): position X = the LEFT edge of the 16 px wide box, Y = the vertical CENTER of the box (ground probe y+8). The prototype's internal (cx,cy) = (X+8, Y). So the start point (48,144) on level 1 is in mid-air and falls ~24 px to the ground.
+- Known discrepancies/gaps: sprite/animation (placeholder ball), enemies (entities), projectiles, switch/item zones, sound/music, exact frame rate (30 fps assumed), jump/state machine, the order of vertical/horizontal resolution is approximate (ground flag with a +9 px probe), level-change target (meaning of the portal target).
+
+## 22. ENTITIES / ENEMIES (emu\probe9/10.py observation + level data)
+- Max 10 entity slots per level (raw[8318 + i*0x698], record = 0x6c header + 10 sub-records of 0x9e). Header: +0 u8 TYPE (0/1/2), +1 u8 VULNERABILITY/DANGER mask (15 = enemy that kills from all sides, 0 = harmless), +8 u16 (20/30 for walkers, 0 for stationary ones), +0xa u16 (3 for walkers), +0xc u16 STATE (0=inactive, 1=active, 2-3=?), +0x10..0x16 / 0x18..0x1e activation rectangles (-1 = none), +0x48/+0x4a = x,y (top-left, px), +0x4c/+0x4e = previous x,y, +0x56 = current sub-record (frame) index, +0x6a = 1.
+- SUB-RECORD (0x9e B, +0x6c + idx*0x9e): [0],[2] = x,y (sprite-sheet source/start pos), bbox (collision box) at +0x46..0x4c: DATA53 #3: (56,64)-(87,79) = 32x16 px.
+- Activation (1000:2fc9, per frame): if [+0xc]!=1 and the player is inside the [+0x10] rectangle (or outside the [+0x18] one, or the condition on the [+0x20] entity is met) -> [+0xc]=1, position = sub-record[0..2], frame=0, counters 0.
+- Frame rate: the emulated game logic takes ~330 000 instructions/frame (the emulator is slow; 364 frames / 120M instructions).
+- MOVEMENT (DATA53, observed, per frame): #3,#7 (type 1, b1=15): WALKING ENEMY, 2 px/frame horizontally on the floor (y=160), turns around at a wall/edge; direction frame [+0x56]: 0 = left, 1 = right. #2 (type 0, b1=0): 3 px/frame horizontally moving object (platform/lift), turns back at a wall. #4 (type 1, b1=15): slow (−0.5 px/frame x, −0.2 px/frame y) enemy floating along a curved path, animation frame 3. #0,#1,#6,#8,#9: stationary (platform/object). The exact movement comes from the (+0x34.. +0x66) fields and the sub-record script - not fully decoded yet.
+- The enemy hit (757b/75eb) uses the sub-record bbox; the enemy branch of 65f8 ([+1] bits depending on the player's direction: [558d] 1..4 -> bit 2,8,4,1) gives the kick/stomp rule.
+
+## 23. ENEMY PROTOTYPE VERIFICATION
+- port\game.js: walking enemy (type 1, +8 != 0): 2 px/frame, turns at a wall/edge (f78e test at the leading edge at y+bh/2 and on the ground at y+bh). Entity set from export_web.py (ents: i,type,b1,w8,x,y,bw,bh); dangerous (b1!=0) -> death; placeholder rectangles (red = dangerous, green = harmless).
+- Verification against emulator observation (DATA53): #7 range emulator 96..312, prototype 96..310 -> MATCHES. #3 (720..554 in the emulator) turns back immediately in the prototype (it stands on the crates: the leading-edge test treats the crate tile as a wall) -> the walker's wall/edge test still needs refinement (probably a different point/height in the original 3b..3d routines: f78e calls of 1000:33bf/38af/3c06/3cbb).
+- Next: line-by-line reading of the 33bf/38af/3c06/3cbb movement routines (entity movement) for the exact test points; rules for moving platforms (#2 kind: 3 px/frame) and curved path followers (#4).
+
+## 24. ENTITY MOVEMENT DECODED (waypoints) ✔ verified with the emulator (DATA53)
+- The sub-records' (0x6c + k*0x9e) [0],[2] = WAYPOINT (x,y px); for a moving entity sub-record0[4]==1 and the waypoints follow each other in order (the list ends at a -1 / (0,0) entry); the entity travels back and forth (ping-pong) between the waypoints in a straight line. DATA53: #3: 720<->552, #7: 312<->96, #2: 471<->49 (y=29), #4: 1200,144 -> 1167,157 -> 1155,159 ... (curved). Matches the emulator observation.
+- Speed: observed 2 / 3 / 0.5 px/frame, sub-record [6] values 4 / 5 / 2 -> heuristic sp=[6]/2 (>=4) otherwise 0.5 (NOT a certain formula; the exact one should be looked for around 1000:33bf/4196/45c8).
+- HEALTH: u8 [+8] = max health (HP), [+9] = current (on 2fc9 activation [+9]=[+8]); the player's projectiles (table DS:0x1ec5..0x1ef5, 4 x 12 bytes: x,y,..,[+8]=damage,[+0xa]) decrease it in 1000:2481: [+9] -= damage; <=0 -> state 2 (dying), score [+0xa] added to [0x5587]; [+4]!=0 -> state 0xa (blinking). HP 0 = invulnerable (e.g. #4).
+- Pushable crate (type 0?): 1000:3b16/3c06/3cbb/3d8b: the player pushes it ([1f91]/[1f93]); 3c06: f78e + 757b test at the crate's left edge at points y+h/4, 2h/4, 3h/4 -> if free, x-1.
+- port\game.js: waypoint ping-pong, touching a dangerous enemy kills. export_web.py: ents: wps, sp, hp.
+
+## 25. SPRITES (enemies) ✔
+- The entity sprite sheet: SPR{world+1:02d}B (DATA53: world 5 -> SPR06B; the emulator also loaded spr06b.lbm). The player's sheet: SPR00.
+- Sub-record +0x46..+0x4c = the sprite source rectangle (x0,y0,x1,y1) on the sheet; MASK = the same rectangle directly BELOW (y + height): white = opaque, black = transparent. The other four rectangles (+0x4e.. +0x64: every 32 rows) are pre-shifted copies for planar mode (0..3 px horizontal shift) - not needed in a native engine.
+- Current frame = the index of the waypoint source (i.e.): for the walker 0 = heading left (wp0->wp1), 1 = heading right.
+- port\game.js: sprite() masked drawing with cache; export_web.py: ents.frames + data\sprNNb.png. Verified: the DATA53 mouse enemy (32x16) appears and moves correctly.
+- Remaining: player sprite (SPR00 + animation tables), animated tiles, A variants of sprites (spr0NA), projectiles.
+
+## 26. PLAYER SPRITE (SPR00) ✔ (partial)
+- [0x2190] = the player's frame code = byte offset in planar sprite memory (80 bytes/row): code = block*0x500 + column*3, where block = 16-row band (y = block*16), column = 16 px wide frame (x = column*16); [0x2096]*3 is added (rotation/animation phase). Codes above 0x4ec0 come from the second half of the sheet (offset +0x2580; 1000:8318).
+- SPR00.LBM: yellow 16x16 furball frames, the MASK 16 rows ABOVE the sprite (BELOW for entity sheets). Rolling (face-rotating) frames on block 14 (y=224), 12 columns (x=0..176); airborne variant on block 16 (y=256).
+- Codes (1000:85f4..86f3): 0x4603 (block14,col1), 0x4618 (c8), 0x4615 (c7), 0x461b (c9), 0x4621 (c11), 0x4624 (c12), 0x53e1/0x53e4 (block16-17), 0x4ec0.. (block15+), 0x191b, 0x1e24, 0x2321, 0x3700, 0x500 ... = further poses (death, cheering, staring). The state->code mapping is not fully mapped yet.
+- port\game.js: the player uses block 14, column = (x/4)%12 (rolling), block 16 when airborne (approximation).
+
+## 27. SOUND (effects)
+- The sound function is 1000:428f (AX = sound id 0..24; >=25 other branch); id n corresponds by load order to SAMPLE{n+1} (11127 Hz, 8 bit). Context-based mapping (call sites): 2 = collectible pickup (5eab), 8 = death animation (49a4), 1 = 4d4e (state 0x10), 12 = 4c87 (state 0x11), 9 = 65f8 in 4 places (hit/zone), 15/16/17 = launch routine (ce6d), 21 = projectile hit (2481, 45c8), 22 = 45c8, 24 = 2825 (time expired), 3 = 4a88, 4 = 5f5a, 5 = 4ace, 6 = 4db9, 7 = e539, 10 = 44ea, 11 = 399b, 14 = 5a36, 18 = 2428, 19 = 59b5, 20 = 191d, 0 = e1f6.
+- Prototype: sfx(2) on pickup, sfx(8) on death (WAV: port\data\snd\SAMPLEnn.wav, the browser plays it after the first key press/click). Music (KMD) not yet: custom music module format.
+
+## 28. PLAYER SHOOTING (1000:2428 spawn, 1000:2481 movement/hit) ✔ from code
+- Projectile table DS:0x1ec5..0x1ef5: 4 x 12 bytes; free slot = x==-1. Spawn (2428): x=y=player (x_fix>>5), when facing left ([0x1861]==-1) x-16; [+8] = damage = [0x1897]; [+0xa] = vx = +7 / -7 (0xfff9) px/frame; sound 18 (0x12).
+- Movement (2481): x += vx every frame; enemy hit: projectile (x,y) inside the box [+0x48]-16.. and [+0x4a]-7.. and within the record's frame box (bbox) -> [+9] -= damage; <=0 -> state 2, score; sound 21. Expiry: outside the screen window ([0x21a4]-16 .. +0x150=336 px, max level width-16), or the point (x+4,y+3), (x+8,y+4), (x+12,y+3) is solid (f78e) -> spark (191d) and the slot is freed (x=-2/-1).
+- port\game.js: F / Ctrl / Enter / ● button: max 4 projectiles, 7 px/frame, disappears at a solid wall or after 168 px, 10 damage (the value of [0x1897] is not known yet!), HP 20 -> 2 hits (DATA53 #7 verified). Projectile sprite: placeholder white rectangle.
+
+## 29. PORTALS = EXIT + CHECKPOINT (interpretation, verified in the prototype)
+- Target field of the portal records: bit15 = 0 -> EXIT (target = the level's own number, e.g. DATA01 (1208,136),(1224,136)->1; at the right edge of the level, 2 adjacent points) -> level complete, [558f]=target, [1fb9]=6 (new level). bit15 = 1 -> CHECKPOINT (0x8063 etc. = identifier/index into the 512-byte "visited" flag table): on first touch the position aligned to 8 px (((x+4)&~7)-8) becomes the respawn point (74af,74b1) (1000:6937..).
+- PIC\CHOOSE.LBM: probably the level-select map; the level order/branches come from [558f] and the select-screen logic (not decoded).
+- port\game.js: exit -> the next level number (sequential in the prototype), checkpoint -> respawn there. Test: DATA01: cp (0,152), respawn (8,152); exit (1210,140) -> level 2.
+
+## 30. MUSIC (.KMD) - first analysis
+- KMD = tracker module with AdLib/OPL2 instruments: header [u8 number of patterns/instruments+1?][u8 order list length+1][0x7f][u8], then the order list (b-1 bytes, pattern numbers), padded with zeros up to 0x83; from 0x83 instrument records with text names ("shortbass", "bassdrum", "snaredrum", ...) + OPL2 operator registers (e.g. f0 f0 03 b6 00 01 04 00: attack/decay, sustain/release, waveform...). Then the patterns and the trailing parts of the file (zero padding around 26124).
+- Playback requires: (1) decoding the pattern format, (2) a tracker player, (3) OPL2 emulation (e.g. Nuked-OPL / JS: opl.js). The game plays digital effects (AIFF) on SB and music on OPL.
+- Status: NOT started; music should be done in the final native engine (SDL2 + embedded OPL emulator), not in the browser prototype.
+
+## 31. NATIVE ENGINE (SDL2/C++) - first skeleton ✔ compiles and runs
+- Location: native\ (src\data.hpp = data readers: ILBM, RLE, level; src\game.hpp = rules; src\main.cpp = SDL2 window/drawing). Build: native\build.bat (MinGW g++, SDL2 from msys64), run: native\run.bat [level]. Reads the original files directly (DAT\DATAnn.BIN RLE decompression, DEC\DECORnn.LBM, SPR\*.LBM) - no conversion.
+- Keys: arrows/WASD move, space/up jump, F/Ctrl/Enter shoot, F1 solid area, PgUp/PgDn or [ ] change level, R restart, Esc quit.
+- Headless check: `SDL_VIDEODRIVER=dummy fury.exe <folder> <level> <frames> <out.ppm>` runs N frames (right after the 40th), saves a PPM image and prints the player position.
+- CHANGE compared to the JS prototype: movement is split per axis (horizontal movement+resolution first, then vertical) - so the player does not "climb up" onto the block at a wall (the old order jumped 50 px). The JS prototype does not contain this yet.
+- Missing from the native engine: sound (AIFF -> SDL audio), HUD text (it is in the window title), music (KMD + OPL), pushable crates/solid entities, menu/level select, exact frame rate.
+
+## 32. NATIVE ENGINE: SOUND + HUD
+- src\audio.hpp: loading SND\SAMPLEnn.IFF (AIFF, 8 bit), 8-voice mixer (SDL callback, 22050 Hz S16). Events: pickup->2, death->8, shot->18, hit->21, kill->22. MUTED BY DEFAULT (at the user's request): M key = sound on/off.
+- HUD: 3x5 bitmap digits in the top-left corner: C<coins> L<lives> (verified with headless image save).
+- Remaining: music (KMD + OPL2), pushable crates/solid entities, menu/level select, wiring up more sounds.
+
+## 33. ENTITY MOVEMENT EXACTLY (1000:3e6a) ✔ matching the emulator
+- The entity record does NOT contain a script; behavior comes from the 10 sub-records (0x9e B) and the code. Sub-record fields: [0],[2] = waypoint (x,y); [4] = index of the NEXT sub-record (waypoint); [6] = speed; [8] (byte) = MOVEMENT TYPE; +0x46..0x4c = sprite rectangle. The current sub-record index is the record's +0x56 field (= also the displayed frame).
+- Movement: the entity travels from the current sub-record's waypoint toward the waypoint of the sub-record pointed to by [4]; when the (x,y) matches there, that sub-record becomes the current one. next==own index and type<2 -> STATIONARY (non-moving objects). It looks like ping-pong when 0<->1 point to each other; a chained path (e.g. #4: 0->1->2->3...) loops.
+- Speed ([6]=sp): sp<3: 1 px every (4-sp)th frame (timer [+0x50]: start 5, -1 per frame, moves when <2+sp, then 5); sp>=3: (sp-2) px/frame. (Observed 0.5 / 2 / 3 px/frame <-> [6] = 2 / 4 / 5.) For type 5 the step is x3.
+- Movement type: 0 = per axis: first x, then y (snaps exactly by reducing the step); 1 and 5 = straight line toward the waypoint (direction table DS:0xc46f, 15a8 angle function); 2 = follows the player's y (y -> player_y-16), 3 = follows the player's x (x -> player_x-8), 4 = follows both (CHASER); followers move 'step' times 1 px per frame.
+- Sprite = the current sub-record's rectangle (+ mask). Bounding box = its size.
+- Native engine: native\src\game.hpp implements this; verification DATA53: #2 49..471, #3 552..720, #7 96..312, #4 (1057..1200, 131..159), the rest stationary = MATCHES the emulator observation (the speed formula is exact too).
+- Open: what triggers switches/cages/doors (state [+0xc] 2..0xa and the activation rectangles +0x10..0x1e, +0x20 dependency), key mechanics, moving-platform solidity for the player (757b/75eb: type 0 / b1==0 entity: the player stands on it).
+
+## 34. SOLID ENTITIES AND PLATFORM CARRYING
+- Sub-record +0xa (byte) == 1 = SOLID entity (platform, crate, gate): 765b checks a point with the [DI+0xa]==1 condition based on the sprite box (+0x46..); 757b checks type 0 / danger 0 entities (pushable/colliding objects), 75eb the dangerous type 1, 76c9 any active entity (state 1..3), 7731 the moving platform (where [+0x48],[+0x4a] differs from the previous [+0x4c],[+0x4e]) -> 7045: passes the platform's displacement to the player standing on it.
+- Statistics over all levels (sub-record0): solid (+0xa==1) = ~53 entities, almost all type 0 (danger 0); movement types: 0 per-axis (384+), 5 straight x3 (46), 1 straight (23), 3 horizontal follower (17), 4 two-axis follower (8), 2 vertical follower (2).
+- Native engine: Game::entitySolid() is included in every pixel collision; the player standing on a solid entity (feet on top of the box) takes over its displacement (game.hpp). The box width is approximate (the code has x + (x1-x0) - 8, interpretation open).
+- Remaining: pushable crates (3b16/3d8b), switch/cage state changes (+0xc), key, doors.
+
+## 35. NEW MECHANIC DISCOVERED: SURFACE SWITCHING ([0x558d] orientation, [0x1875] state machine) - 1000:5f5a
+- [0x558d] = the player's current ORIENTATION / "gravity direction" 1..4 (the entity vulnerability bits also depend on it: bit 2,8,4,1 <-> 1..4; the entity branch of 65f8). [0xb803],[0xb805],[0xb807],[0xb809] = 4 flags (0/1): in which direction there is a surface to stick to (the 4 "adjacent" slots; 1000:5f8c sums them and if exactly 1: only the corresponding orientation is valid).
+- The 1000:5f5a state machine ([0x1875] = 0..5): when standing still ([2060]==[2062]==0, on ground, no animation/death) DOWN button ([1f97]) -> 490f pixel/surface test under the player's feet (x+7, y+16) -> [1875]=1, [1fbf]=5 -> on release 2 -> direction button (left [1f91]/right [1f93]) -> sound 4, [1879]=old orientation, [1875]=4 and stepping the orientation (4->3->2->1, checking the corresponding flag [b805],[b807],[b809]) = THE FURBALL CLIMBS ONTO THE WALL/CEILING ("climb/rotate"); state 3 (up/fire/down button, [1871]) = jump/release from the surface.
+- Consequence for the port: the player does NOT only walk on the floor: the direction of the 'floor' changes according to the [558d] orientation (the physics/collision probes rotate too). The current native engine implements only the 'down' (1) orientation.
+- Open: the exact meaning of 490f, the source of the 4 flags (b803..b809 = fields of the 11th entity slot's header?), rotating the physics per orientation (7e00 branches 8029 etc.), animations. This is the biggest game mechanic still missing.
+
+## 36. [0x558d] = FURBALL TYPE (1..4) - CORRECTION to chapter 35 ✔
+- NOT wall climbing: 1000:5f5a is the FURBALL TYPE SWITCH. The 4 furballs have different colors: f393/f40c sets VGA palette entry 5 (the body color) from the 2353:01e8 + type*3 RGB table (6-bit; the [0xb920] flag halves/doubles the brightness). The table is zero in the file and filled at runtime (I have not found its source yet) -> the colors in the native engine are a GUESS (yellow, red, green, blue).
+- Types available per level: raw[25198..25205] 4 x u16 = [b803]=type 4, [b805]=type 3, [b807]=type 2, [b809]=type 1 (1 = available). Common: (1,1,1,1) 43 levels (all 4), (0,1,0,0)=type 3, (0,0,0,1)=type 1 only (e.g. levels 1 and 2) etc.
+- Starting type (1000:edfe..ee63): the current one stays if available; otherwise the first available in the order 1,2,3,4. At the start of the game [558d]=1 (494c).
+- Switching (5f5a): while standing (vx=vy=0, on ground, no animation/death/shot), DOWN button held + LEFT edge: sound 4, type -1 (4->3->2->1->4, available ones only); RIGHT edge: +1 (1->2->3->4->1). The [490f] zones (raw[7998..8038) and raw[25378..25418), 5+5 rectangles) forbid switching (if standing inside and the [b8e9] threshold does not allow it) - exact condition open.
+- VALUABLE CONSEQUENCE: ONLY TYPE 4 CAN SHOOT (1000:45d8 `[558d]==4`, and checking the availability flag [b803]==1). For type 1 the FIRE button disables movement (7846: `[558d]==1 && [26e8]` -> skips horizontal acceleration = "stops/holds on"). The abilities of the other types (5a36 = type 2, 59b5 = type 1, ce9e/def8 = type 3, 89fa:007f/01dc.. etc.) are not decoded yet.
+- Enemy vulnerability: bits (1,2,4,8) of the entity's danger byte <-> type (4,1,3,2) or by 1..4 (6768..6792): a given type is only hurt if the corresponding bit is set.
+- Native engine: type switching (S/Down + Left/Right), shooting only with type 4, body color (guess) on palette index 5.
+
+## 37. FURBALL TYPE ABILITIES (corrects the shooting claim of chapter 36) ✔ partial
+- Type 1 (1000:59b5, condition [b809]==1): CHARGED SHOT: FIRE held -> [0x2205]=1, [0x1897]=0, sound 0x13; every frame [1897]++ (max 12); on release 2428 -> projectile (7 px/frame), damage = charge (0..12). While charging the player does not accelerate/jump (1000:7846: `[558d]==1 && [26e8]` -> skips the input block; gravity remains).
+- Type 2 (1000:5a36, [b807]==1): DIGGER: on pressing FIRE sound 14 (0xe); target: left button -> (x-15,y), right -> (x+15,y), otherwise (x, y+15) (clamped to the bottom boundary); animation [2094]=0x55/0x54/0x53; on the target tile 5b16: if row(AH)>=3 or column(AL)==0 -> nothing; row==2 -> the tile disappears (0,0), [189f]=600 (regrow timer?), otherwise row+1 (cracking: 0->1->2->disappears); 5b56 redraws it.
+- Type 3 (1000:ce6d, [b805]==1): LAUNCH / GRAB: on pressing FIRE, if standing on ground and at point (x+9 or x-9, y) there is a 765b solid entity whose sub-record +6 field is 0 -> GRABS ON ([208e]=1, [2078/7a]=the entity's point, sound 0x11); otherwise (d080..d1fd) PARABOLIC LAUNCH according to press/angle ([2066] angle with the left/right button, sin/cos table d25e/d27f, [2064] force, sound 0x10/0x0f). Not decoded in detail.
+- Type 4 (1000:45c8, [b803]==1, [26e8]==1, no state disturbance): weapon entity pool (DS:0xc445 list, records +0xc==0 = free; dbde call; sound 0x16/0x15; launch point tables 0x1c97..0x1cb7 depending on the [2094] animation frame). Probably a fireball/thrown object. Not decoded.
+- Native engine: type 1 charged shot, type 2 digging, type 3 hook (ch. 39), type 4 flame (ch. 40) implemented.
+
+## 38. QUALITY CHECK (native engine, all 166 levels, 300 frames/level)
+- Run: every level loads, no crash. On 30 levels the player died within 300 frames (seems expected: enemies/hazards near the start point, the bot does not move); on 2 levels (12, 46) a bug: the player flew out at the top edge of the level (y<0) (everything out of bounds is 'solid' -> the horizontal push-out loop kicked 16x32 fixed-point units) and the negative tile indices generated 'pickups'.
+- Fix: the player's center stays inside the level (x: 8..w*16-8, y>=8); 12 and 46 OK. The start point of level 12 is (0,0): the player drops in from the top-left corner. At the bottom of level 12 there are 1 px high UPWARD wind zones (flags=10 -> direction 2): they blow the player out of the pits.
+- Note: the initial value of the [0x558d] type and the level-start animation (state 6) are not in the engine yet.
+
+## 39. TYPE 3: HOOK / PENDULUM (1000:ce6d, 7092, 70f0, 7149, 79c6) ✔ implemented natively
+- States: [208c] 0 none, 1 = pendulum (hook attached), 3 = end; [208e]=1 side "rope" to a stationary solid entity. Start: type 3, [b805]==1, FIRE EDGE ([2205] latch), [209a]<2.
+- Side grab (cef5..d067): if standing on ground ([206e]==1) and at point (x+9 | x-9, y) there is a solid entity whose current sub-record +6 (speed) == 0: [208e]=1, sound 0x11. While FIRE is held the player's x stays within ±16 px of the anchor (6e14), and if |y - anchor y| > 4 or FIRE is released: lets go.
+- Otherwise a vertical RAY from the player's point: y-- per pixel while f78e is solid; LEFT/RIGHT held: also x∓1 (diagonal), after 70 px height it switches to straight (restarts); 100 px or level edge -> miss (sound 0x0f). Hit: sound 0x10, [208c]=1.
+- Pendulum parameters (d080): radius [2064]=[2090]=max(10, ceil(dist)); initial angle [2066]=0, left: +0x1680, right: -0x1680 (half degree * 64 units; 0x5a00 = 180°; the angle is normalized to ±0x5a00); initial angular velocity [208a]=[2088] = (vy*dx - vx*dy)*360/r² (dx,dy = anchor - player; the tangential component of the instantaneous velocity).
+- Tables: d25e(a)=640*sin(a/2°), d27f(a)=640*cos(a/2°) (a = angle>>6, DS:c4ff / ca9f, 720 words; d27f is the negation of ca9f). Position (70f0): x = anchor*32 + r*sin/20, y = anchor*32 + r*cos/20 (angle 0 = BELOW the anchor).
+- Per frame (5552..5584): 77fe forces (gravity, left/right acceleration, 98% damping; the angular velocity also x0.98 (0.95 on ground)) -> 7092: the tangential component of the velocity vector is added to the angular velocity ([2088]), velocity is zeroed -> 79c6: [208a]+=[2088], [2068]=[2066]+[208a] -> 70f0 position from the angle -> 7b50 wall collision -> 7149: if the position deviated due to collision: [208a] = -0.8*[208a] and step back to the old angle; otherwise [2066]=[2068]. UP button: radius-- (min 10), DOWN: radius++ (max 100).
+- Release (FIRE up, or the anchor is no longer solid; d1b1): v = [208a]*r/232; vx = v*cos/640, vy = -v*sin/640 (1/32 px/frame) -> free fall/launch.
+- NOT adopted: the rope node list ([0x1412..], the rope wrapping around corners: c7c1/cca6/cc14), pendulum hooked to a moving entity (6e5a, 71ec), hook animation ([2094]).
+- Native engine: `fireHook`, `swingStep` (game.hpp), rope line in main.cpp; headless test: `FURY_HOOK=<release frame> fury.exe <dir> <level> <frames> <ppm>` (level 10). The pendulum damps out and stops, release shoots in the tangential direction.
+
+## 40. TYPE 4: BUBBLE STREAM (according to the user it is bubbles, not fire: upward-accelerating particles) (1000:45c8 spawn, 4772 update, 490f zone test) ✔ implemented natively
+- Condition: type 4, [b803]==1, FIRE held ([26e8]), normal state. Every frame a new particle goes from the DS:0xc445 pointer list into a free record (+0xc==0); sound 0x16 (the [13f4] countdown every 5..8 frames).
+- Particle record: +0/+2 pixel x/y, +0x13/+0x15 half-pixel x/y (the player's point*2), +0xf/+0x11 velocity. Initial velocity = direction table (depends on the [2094] animation frame: 1c97..1cb7: (0,0), (0,-17) up, (25,0) right, (-25,0) left, (0,17) down, diagonals (±15,±15)) + random -5..5 value from the c41b table (0x9c terminator).
+- Per frame: vy -= 1 (accelerates upward), vx decreases toward 0 by 1, position += velocity, pixel = half-pixel>>1. f78e solid -> the particle dies (state 3). No lifetime: ends at the top of the level (y<0 = solid) or in a wall.
+- Enemy hit (47d1..48dc): if the entity +8 (hp flag) != 0, its state is 1..3 and the particle is in the [x-3 .. x+width-9] x [y-3 .. y+height] box: sound 0x15, +9 (health)--, 0 -> state 2 (dies); +4 != 0 -> blinking (state 0xa). A hit in the 490f rect list ([74d3..]) gives +5 points ([1eaf]).
+- Native engine: `flames` (game.hpp), 1 damage/particle, max 24 particles (the list size is unknown), direction from the UP/DOWN/left/right buttons (the original uses the animation frame); test: `FURY_FLAME=1 fury.exe <dir> <level> <frames> <ppm>`. I use the first 40 bytes of the c41b table cyclically.
+
+## 41. DANGER BITS AND WINDOWLESS TEST
+- Fix (mistake in chapter 36): the bits of the entity's danger byte (+1) specify WHICH furball type is killed by touching it (1000:6768..6792): type 1 -> 0x2, 2 -> 0x8, 3 -> 0x4, 4 -> 0x1 (15 = all, 13 = all except type 1). Not the enemy's vulnerability. Natively: `dangerBit()`. I did not adopt the [SI+0x34] != 0 condition (meaning unknown).
+- Type 4: according to the user it is a BUBBLE (the upward-accelerating particle supports this), the drawing became a bubble.
+- Headless mode (argc>4): SDL dummy video/audio, software rendering, no 60 fps cap: all 166 levels with 300 frames in ~60 s, without a window.
+
+## 42. PHYSICS VERIFICATION WITH THE EMULATOR DEMO (partial)
+- Tools: emu\probe16.py (IRQ sampling during the demo -> emu\demo_trace.txt), emu\probe17.py (code hook at 1000:5587: only 56 hits, the demo uses another loop), emu\cmp.py. In the native engine `FURY_REPLAY=<file>` (per line: left right up down fire) + `FURY_REPLAY_START=<xf>,<yf>` replays the input and prints the state (R<frame> xf yf vx vy).
+- MATCHES: horizontal acceleration while standing on the ground: vx = trunc((vx+9)*95/100) -> 8,16,23,30,37,43,49,55,60,65,70 exactly the emulator's [2060] sequence (the demo uses 95% damping on the ground).
+- FAILED: full level-by-level comparison. The demo samples contain noise from the level intro (state 5, y decreases by 32/IRQ) and half-finished frames, and there is no jump (UP) in the demo. A possible next step: the exact address of the demo's frame loop, or feeding our own input in the emulator (writing port 0x60 / [1f91..1f97]).
+- Vertical measurement (probe18/19/20): the 77fe/5587 code hook only catches the first 56 calls (the code is in place, lin 0x177fe, but most of the execution runs in the 89fa segment). The jump injected via IRQ sampling fell into the level intro (y -32/IRQ, vy=0), so it does NOT measure physics. The vertical rules from the 77fe disassembly match the engine (gravity +8 in the air, jump vy=-|vy|-0x5a, 95%/98% damping, vy limit +0xd0/-0xb0); discrepancy: if [140e]!=0 the jump is a fixed -0xba (0xff46), and [557d]!=0 modifies it (+0x43 / damping 98%) - not in the native engine.
+- [140e] and [557d]: the disassembled code ONLY clears them (1000:055d, 1000:efdf), nothing sets them -> practically always 0 (disabled option/cheat); correctly absent from the native engine. This closes the physics discrepancy list.
+
+## 43. MENU AND LEVEL SELECT (native engine) ✔
+- Flow: TITLE SCREEN (PIC\CHOOSE.LBM, the four furballs: yellow, red, green, blue - this confirms the type-color guess, the type-color assignment is still a guess) -> WORLD MAP (PIC\PLANET.LBM, 9 markers, arrows + Enter) -> LEVEL LIST (PIC\INTER.LBM wooden board, 5 columns, Enter starts) -> game. During play Esc = back to the list; after completing a level the next level in the group follows, at the end of the group the map.
+- Level groups (from the DATAnn.BIN number): 1-10, 11-20, 21-30, 31-40, 41-50, 51-60, 61-70, 71-80, 81-92 (9 worlds) + BONUS: the 100+group*10 series (100-109, 110-117, 120-129, 130-137, 141-149, 151-153, 161-165). The level's "world" field (7960) gives the DECOR/SPR set, NOT the group (e.g. 11-20 -> world 2, 31-40 -> world 1).
+- I did not decode the original map hit points/unlock logic ([558f], select screen): the marker positions are a guess, every level is available immediately; completed levels are marked with a star (only during the current run).
+- Menu font: custom 5x7 bitmap font (I do not use PIC\FONT.LBM). Test: FURY_SCENE=0/1/2 (title/map/list) + headless image save.
+
+## 44. MUSIC: OPL LOGGING FROM THE EMULATOR (partial)
+- KMD header (based on FIN.KMD): [0]=number of instruments (9), [1]=order list length+1, [2]=0x7f, then the order list up to 0x83; instrument record 28 bytes (7 parameter bytes + ~13-15 byte name + OPL parameters: AR/DR, SL/RR, waveform, feedback). The pattern/event format is NOT decoded.
+- The game's timer: PIT divisor 0x5d37 = 50 Hz (1000:0900). The game writes to ports 0x388/0x389 (AdLib), detects it by reading the status (0xC0).
+- emu\probe21.py logs the OPL writes (emu\opl_log.txt): 15484 writes, 783 note-ons (B0..B8, bit5) -> the ORDER of notes and the instrument settings can be extracted. THE TIMING IS NOT USABLE: the emulator's IRQ scheduling (every 120 instructions) is not real-time, the distances between notes (1764, 802, 957 ticks...) are not musically proportional. To-do: decode the music player's time base (who calls it, with what tick divisor) or a real-time IRQ model.
+
+## 45. FRAME RATE: ~35 frames/s (corrects the earlier 30)
+- 1000:fb04 (frame sync): waits until the counter [2353:017a] >= 0xc8 (200) AND [017a] mod 0x72 (114) == 0x6d (109) -> the next such value is 223. The 114 ticks are the 70 Hz VGA retrace (the counter steps at the rate of the 1000:0900 PIT divisor/sound interrupt: ~8000 Hz / 114 = 70.2 Hz). 223 ticks = ~1.96 retraces -> the game runs at ~35 frames/s (70/2). The native engine's FPS set to 35 (was 30, a guess).
+- Uncertain: the exact place where the counter is reset and the tick frequency (8000 Hz inferred from 0x1f40, not verified).
+
+## 46. SAVING PROGRESS
+- Completed levels are written to `native\build\progress.txt` next to the executable (one level number per line) and loaded at startup; they are marked with a star on the map/list. Only level completions (no saving of lives/coins/checkpoints). Does not save in headless mode.
+
+## 47. CAMERA (1000:e9c0, e96a) ✔
+- Target (top-left corner) = player - (152, 92) (computed from the top-left corner of the player box; for the center: x-160, y-100). Per-frame movement: d = target - camera; 8 thresholds (10, 25, 50, 75, 80, 85, 90, 95): it moves as many pixels toward the target as the number of thresholds |d| exceeds (dead zone +-10, max 8 px/frame). Then clipped to the level size ([0 .. width-320], [0 .. height-200]); a level smaller than the screen stays at 0. At startup the camera jumps to the target.
+- Natively: main.cpp `follow()`; on a large jump (teleport, respawn after death, >100 px) the camera jumps to the target (this is a guess).
+
+## 48. PLAYER ANIMATION (from the original state machine) ✔
+- The [2094] state points to the DS:28f0:0 function table (90 entries; the routines were NOT in the Ghidra list, I read them from the emulator's memory: emu\probe23.py, emu\seg1000.bin, emu\disasm16.py). 1000:8318 computes the sprite address: v = [2096]*3 + [2190]; sheet coordinate x = ((v % 0x500)/3)*16, y = (v / 0x500)*16 (40 bytes/row, 16 rows = 0x280 units); the mask 16 rows ABOVE.
+- Main poses (SPR00 sheet, x,y): STANDING (144,80) [0x191b], MOVING RIGHT (176,80) [0x1921, state 0xd], MOVING LEFT (192,80) [0x1924, state 0x17], turning (128,80) and (160,80) [0x1918, 0x191e], fast fall (192,0) [state 0x26]. NO rolling/rotation: while walking a single pose is shown (the eyes look in the direction of movement); I did not adopt the additional frames of jump/other states (e.g. 0x1e: (0,96),(0,128)).
+- The earlier native drawing (x = px/4 % 12 column rotation) was a mistake. Fixed in main.cpp.
+- Open: the 'spider' at the start of level 1 (entity 3, 64,134, movement type 3 = horizontal follow): maybe following is controlled by some condition (not found), or the player's pose may have misled the user.
+- Correction to chapter 48: the computed sheet y is NOT directly the sprite row: sprite rows are every 32 pixels, the MASK 16 rows BELOW them; the computed y (e.g. 80) falls on the mask row, sprite = y-16 (64). The y of the (192,0) fall pose is a special case (0). In the first version white fragments were visible (I was drawing the mask).
+- Entity 3 on level 1 (spider, movement type 3, danger 0, hp 0) floats next to the start position and follows the player horizontally: harmless (danger 0); the engine follows the data, the original behavior is not verified.
+
+## 49. COMPARISON WITH THE ORIGINAL SCREENSHOT (the user's DOSBox image, level 1)
+- Playfield: 320x176, below it a 24-row green STATUS BAR (4 furball icons with the selected one, clock + time (4:57), coin ring 00, heart 05). So the camera uses a 176-high view (target = top of player box - 92 -> the player ~12 px below the view center). Natively: VH=176, status bar (types, coins, lives; the TIMER is still missing - its rule is unknown).
+- Sheet row computation FIXED: sheet y = (VRAM row + 80) mod 256 (the SPR00 sheet starts at VRAM row 176); sprite rows every 32 px, mask 16 rows below. Poses: standing (144,160) [front-facing smiling ball, with feet], right (176,160), left (192,160). The idle animation (state 0xb: VRAM (0..80,176) = sheet (0..80,0): the ball's eyes look right) is not in the engine yet - the original screenshot shows such a frame.
+- STARTING sub-record of entities: +0x56 (not always 0): entity 3 of level 1 starts with sub-record 1 (the spider is not visible), entities 6/7/9 with 9. Fixed natively (EntityDef.cur0). So the 'spider' was not part of the starting picture.
+- The pointing HAND (at the start of level 1 above the player, pointing right) is not a level entity: the pointing-hand sprites of FONT.LBM (drawn by the game, a guide). Not in the engine yet.
+
+## 50. WALK ANIMATION (state-machine chain) - partial
+- The states switch into each other EVERY frame while the button is held: right 0xd (p=0x1921, sheet x=176) -> 0xa (p=0x1918, x=128) -> 0xd ...; left 0x17 (p=0x1924, x=192) <-> 0x14 (p=0x191e, x=160); on release 0xb (rolling/idle), then state 0 (standing, x=144). Natively: the two poses alternate per frame (sheet row 160).
+- State 0xb (1000:a022): [2098] accumulates vx (+0x20 if right button), every 0x80 the [2096] frame steps by 8 -> SPEED-DEPENDENT rolling animation; p=0 (pushed against a wall: p=0x3700 = sheet row 0, the ball's eyes look right). The sheet row of p=0 is UNCERTAIN (the (y+80) mod 256 sheet-row mapping gives a mask row for y=0) - not in the engine.
+
+## 51. STATUS BAR FROM THE ORIGINAL SHEET (SPR99.LBM)
+- SPR99.LBM = HUD set: 4 furball icons (x=8,24,40,56; y=64; brown, red, green, blue = types 1..4; mask 16 rows below), framed variant of the selected type (x=16*k, y=96), clock (80,64), coin ring (140,64), heart (168,64), digits (194+8k, ~98) and other effect sprites (spark, projectile trail). Unavailable type: black silhouette.
+- Layout per the image (for a 320 px wide game): icons x=24,41,57,74; clock x=134; time x=154; coin x=234, number x=254; heart x=266, number x=285; the bar y=176..199.
+- TIMER: the screenshot shows 4:57 a few seconds after start -> COUNTDOWN from 5:00 (guess: the per-level time limit is unknown, the effect of reaching 0:00 is not implemented). The type colors (yellow, red, green, blue per CHOOSE.LBM) match the icon order (brown, red, green, blue).
+
+## 52. TYPE 2 ENTITIES = 'A' SHEET (SPRnnA.LBM)
+- The sheet of level entities depends on the type: type 2 (danger 0: decoration/harmless) is drawn from the SPR{world+1}A sheet, type 1 from the SPR{..}B sheet (type 0 so far B; not verified). Level 1: entities 0/1 are the dry branch (A sheet (80,160)), entity 3's sub0 frame (72,64)-(103,87) on the A sheet is the POINTING HAND (on the B sheet it was a spider - this is the cause of the 'spider' misunderstanding).
+- Open: in the screenshot the pointing hand follows the player above them (~-32 px), the y from the level data (134) is 24 lower than that, and the frame of the starting sub-record (+0x56 = 1) (-1,72,79,119) is not a hand - the interpretation of the starting sub-record/position is still wrong: the hand is not visible now.
+- 52. cont.: the sub-record 1/2 frames of entity 3 on level 1 are not valid images (x0=-1 / 40x48 object far to the right), so an entity with an invalid starting frame starts with sub-record 0 (native: EntityDef.cur0 only for a valid frame). Result: the POINTING HAND (A sheet (72,64)) is visible, follows the player horizontally and floats at about the height seen in the screenshot (~105 vs 110).
+
+## 53. IMPORTANT: the user's reference screenshot was from the AMIGA version
+- The comparisons in chapters 48-52 (HUD, number of dry branches, pointing hand, furball pose) were based on an image of the Amiga release; the DOS data (which the engine reads) may differ. Matching the Amiga image is not a goal in itself: a difference (e.g. 1 vs 2 branches) is NOT necessarily a bug. An exact DOS reference requires a DOSBox screenshot.
+
+## 54. DOS REFERENCE IMAGE (squakbert, level 1) - this one IS DOS
+- The status display is NOT a green bar: it is painted over the full 320x200 playfield at the bottom, with a transparent background (icons x=8,25,42,58; clock x=144; time x=160; ring x=249/number 265; heart x=280/number 296; y=184). Of the Amiga findings in chapter 53 this HUD bar is invalid; VH=200 restored, the green bar removed.
+- Level 1: THREE dry branches (entities 0/1/2), the pointing hand follows. Sheet selection: type 2 from the A sheet, otherwise from the B sheet, and if its rectangle is empty, from the A sheet (entity 2 of level 1 is type 1 and is on the A sheet).
+- Sheet check (emu\sheetcheck.py, all 166 levels, the entities' first sub-record): for most frames BOTH sheets have content (A+B: ~600), so the sheet selection cannot be decided reliably from the type; only ~54 entities have an empty frame on both sheets (invalid, x0=-1). The 'type 2 -> A, otherwise B (A if B is empty)' rule is verified on level 1 and on the DATA53 enemies; to be checked in other worlds.
+- Fixes (user report): the coin-ring image was offset (the edge of the '00' label next to it overlapped) -> x=138, width 14. The POINTING HAND disappears after a while (guess: 525 frames ~15 s; the real condition is unknown: could be a timer or the player's progress).
+- Disappearance of the pointing hand (user description): it blinks, then stays visible, then blinks again and disappears that way. Native: after frame 525 it blinks for 30 frames (every 3), 30 continuous, 30 blinking, then disappears. The start time and the duration are estimates.
+
+## 55. ENTITY LIFECYCLE (1000:2fc9 and around) - partial
+- [+0xc] state: 1 = ACTIVE (runs on the 32cf branch: sprite update, movement 3e6a, solid logic 3b16/3d8b, waypoint arrival 4036, 361e, 33a5); 2..3 = SLEEPING: restarts when the entry zone triggers ([+0x10..+0x16] player rectangle, [+0x18..+0x1e] alternative zone, [+0x20..+0x28] wake-up based on another entity's position): position := waypoint of sub-record 0, [+0x56]=0, counters cleared, state=1; >=4 disabled. 33a5: if the entity's bottom >= [0x2198] (level bottom), state=2. On arriving at a waypoint (4036..): if the new sub-record's [+0x36] byte != 0 -> state 2.
+- Level 1 entity 3 (pointing hand): sub-record 0 (64,134), movement type 3 (horizontal follow, speed 5); sub-record 1 (344,134), mtype 5, the first word of the frame is -1 (invalid); sub-record 2 (1072,128) mtype 0, frame (40,72,79,119). The cause of the hand disappearing/blinking is NOT identified (not the level bottom, no zone).
+
+## 56. FULL ANIMATION STATE MACHINE (1000:9c0f..b56b) ✔ partially native
+- CORRECT sheet mapping (corrects chapters 48/50): p = [2190]+3*[2096]; sheet x = ((p%0x500)/3)*16, sheet y = (p/0x500)*32 (the 0x500 unit is 32 sheet rows: sprite+mask pair; the mask 16 rows below); p>=0x4ec0: second bank, sheet y = 480 + ((p-0x4ec0)/0x500)*32 (the red separator band on the sheet).
+- States and poses: 0 standing (144,160); 0xd (176,160) -> 0xa (128,160) -> 0xb rolling right (0,0)+16*k (k: [2098] accumulates vx (+0x20 if right button), +1 every 0x80, 8 images); left: 0x17 (192,160) -> 0x14 (160,160) -> 0x15 rolling left (0,32)+16*k; on stopping backwards 0xb -> 0xa -> 0xd -> 0 (TURNING or run-out); 0x26 fall (192,0): if vy>=0x80 -> 0x23 (128,128), if ground -> 0, if vx>=0x10 -> 0x1f (airborne right, (0,64)+16*k), vx<=-0x10 -> 0x20 ((0,96)+16*k); on landing 0x1f -> 0xb, 0x20 -> 0x15; 0x1e swinging (208c): (0,192)/(0,256)+16*k (k 0..11 from the angle); 0x28 damage/hit (192,0); 0x1: long wait (after 60 frames) random idle animations (not adopted); 0x58/0x59: shooting poses (not adopted).
+- Natively: S_IDLE/S_A/S_B/S_D/S_L14/S_L15/S_L17/S_FALL/S_AIRR/S_AIRL/S_LAND/S_SWING (main.cpp). The left/right transition conditions mirrored from the right-side code (the left branch is its mirror image).
+- The disappearance of the POINTING HAND is tied to POSITION (user): native: when the player's x reaches the 2nd waypoint's x - 16 (level 1: 344-16), the hand blinks (30 frames), stays visible (30), blinks again (30), then disappears. The exact threshold is a guess (derived from the waypoint data); the time-based version removed.
+- The POINTING HAND (newer user description): it ALWAYS blinks (toggles every 4 frames), and disappears before the first rock (rock arch): native: player x >= 140 -> disappears. The threshold is an estimate (the arch is in the x~150..215 band).
+
+## 57. TYPE 1: CHARGED SHOT - LOOK AND POSES (1000:2746, 85c5, 8656)
+- Projectile sprite (2746): SPR99.LBM, size = damage>>2 (0..3, every 8 rows): right (8, 32+8k), left (256, 19+8k), 24x8 px, the mask 24 px to the RIGHT of the sprite. The tail is behind the movement.
+- Charging/shooting poses (SPR00): from the ground and airborne right/left states (9c94, 9e17.. etc.) FIRE held + type 1 -> 0x59 (facing right) / 0x58 (left). While charging: [1897]<4 -> right (128,448), left (192,448); >=4 -> right (112,448), left (176,448).
+- Release: the pose steps +3 cell index/frame: right 112,128,144,160 (y=448), left (176,448),(192,448),(176,512),(192,512); the last pose stays for 8 frames, then right 0xa (A), left 0x14. Pressing FIRE again in between -> back to the charging pose.
+- Native: main.cpp S_CHG / S_REL states, the projectile uses the renderer above. Test: FURY_SHOT=<release frame> fury.exe <folder> 1 <frames> out.ppm
+
+## 58. IDLE ANIMATIONS (state 1, 1000:8710) ✔ measured with the emulator
+- Entry (state 0, 9c4c): vx=vy=0, ground under the feet (f78e at point y+8) -> [513d]++; after 60 frames state 1. Exit: movement, airborne or FIRE -> 0.
+- State 1: [2098]++; base pose (144,160) for 60 frames, meanwhile [18a3] = pseudo-random (sine table, position) mod 9 (mod 10 for type 3); then the [18a3] variant plays, at the end [2098]=0 (60 frames of waiting again).
+- emu\probe25.py calls the variants directly (875c) per type; output: emu\idle_anim.txt -> native\src\idle_anim.hpp (x, y, frame count). Variants 0/1/3/8 of type 4 end immediately (tied to another condition: [1899]/[189b]).
+- FIX: the real y of the 2nd sheet bank (p >= 0x4ec0) is 504 + 32*sheet (not 480+): 0x4ec0 is not a sheet boundary (15.75 sheets = +24 rows). So the left-shooting poses are at (176/192, 536).
+- The type 2 variant (192,416) 6 frames, then (16,448) permanently (the measurement was cut at 400 frames).
+
+## 59. JUMP - VERIFIED WITH THE EMULATOR (emu\probe26.py) ✔
+- Calling the original 1000:77fe directly per frame (from the ground, UP on frame 1): vy = -85,-75,-65,-55,-46,-37,-28,-19,-10,-1, then +6,+13,..,+72. Peak 421 units = 13.16 px, 10 frames up, ~21 frames until landing.
+- The native engine (FURY_JUMP test) gives exactly the same per frame (yf 5360 -> 4939 = 421).
+- The only write to [0x140e] (fixed -0xba jump) in the EXE is clearing it (0x055d) -> this branch is never live; [557d] was always 0 before too.
+
+## 60. TIME LIMIT (1000:2825, 28bd, 2dd5) ✔
+- Counter [b8eb] = byte 25430 of the (decompressed) level file (DS base: 0xb803 - 25198). The main loop (1000:066d) calls it every frame: -1. Display: sec = t/30 (min = sec/60), updated every 35 frames, so the game clock is ~17% faster than real time.
+- Values: level 1 9028 (5:00), many levels 9602 (5:20) / 9002 / 9572; shortest 222 (0:07), longest 18028 (10:00).
+- t/35 <= 9 and t%35==0 -> sound 24 (warning tick). t < 0x134 -> spinning clock (SPR99 (208 + 16*((t%28)/4), 64), drawn on odd frames). t < 300 -> the time blinks ((t/15) even: hidden).
+- t == 0 and state 5 -> [1fb9] = 0xc (or 0xd if [5225]) = expired. Native: death + full time again (the exact consequence of 0xc is not decoded).
+- Time bonus: the (0,3) collectible tile [b8eb] += 900 (= +30 displayed seconds).
+- HUD digits: SPR99 (192 + 8d, 96), 8x16, mask 16 rows below (black outline).
+
+## 61. TIME EXPIRED AND BONUS LEVELS ([5225] depth) - partial
+- Time expired: [1fb9]=0xc (main level) or 0xd (if [5225]!=0, i.e. we are in a bonus level). Both wait 0x3f (63) frames, the player stands still (vx=vy=0). After 0xc 6ceb: no lives -> game over (6d79); otherwise reload (5db). After 0xd 6d43: [5225]--, the parent level state is reloaded from a temporary file (e90a: 0x63b6 bytes from DS:558d, then deleted) -> continues in the parent level.
+- [5225] = bonus-level depth; e7c7 increments it (end of state 0xa, e79a: the current level state is saved to a file (e8d5), then the [558f] target level is loaded).
+- The bit15 portal (1000:68ec): on first touch [5227] = current level, [558f] = target & 0x7fff, respawn point = from the b923+4i table (if not -1), otherwise the aligned position. If the b937+2i word (file: 25506+2i) != 0 -> state 0xa (0x3f frames), then TRANSITION to the target level (bonus); otherwise only a checkpoint ([1fbf]=0xa). A nonzero flag only on 6 portals: level 62 (-> 160/161/162) and 81/183/285 (-> 84). The other bit15 portals' targets (100+) behave as checkpoints; what the [558f] overwrite affects (e.g. reload after death) is not decoded.
+- Native: time expired = 63 frames of waiting without input, then death (lives -1) and full time. Bonus transition not yet.
+- IMPLEMENTED (native): bonus portal (flag != 0) -> 63 frames of waiting (physics paused) -> the parent Game state is pushed on a stack (main.cpp `parents`), the target level is loaded (coins/lives/type are kept). In a bonus level an exit portal (0xe) or time expiry (0xd) -> 63 frames -> the parent is restored, respawn at the point belonging to the portal (b923 table / aligned position). Test: FURY_TP=968,200 FURY_TP2=144,16 fury.exe <folder> 62 300 out.ppm (62 -> 162 -> back to 62, (576,151)).
+- FIX: start/respawn position as in the original (1000:eda8): [2070] = (x+16)<<5, [2072] = (y+16)<<5 (the top-left corner of the player box is (x+8, y+8)). Previously it was 8 px to the left and 16 px higher -> the start point of level 162 overlapped the exit portal. 181 levels run flawlessly without a window.
+
+## 62. EVERY bit15 PORTAL IS A BONUS ENTRANCE (correction to section 61) ✔
+- 697b branch (flag == 0): [1fbf]=0xa -> 49e8: sound 8 + the player bursts into particles (4a27: 177 particles on the (dx,dy) paths of segment 0x365a, until all have y<0), then [1fb9]=0xa, 0x3f frames -> e79a: save the parent, load the [558f] target level. The visited flag stays (one-time entrance). Flag != 0: immediately 0xa, the flag is cleared (can be entered again).
+- So there are NO "checkpoints": all 77 bit15 portals lead to a bonus level; the return point (b923 table or aligned position) overwrites [74af] (start position) in the parent's saved state.
+- File name: DATA([558f]+1) (1000:1e56). The exit portal's target is also [558f] = the index of the NEXT level (file +1); <= 80 -> world map + save (20e4 table), > 80 -> direct load.
+- Native: flag 0 -> 63+40 frames of waiting + sound 8 (the particle animation is missing), flag != 0 -> 63 frames. Test: FURY_TP=1240,152 fury.exe <folder> 2 200 -> DATA101.
+
+## 63. BURST (1000:4a27) - PARTIALLY DECODED, NOT NATIVE
+- Particle table: 0x2a0c, 177 (0xb1) records, 10 bytes each: [+0] x, [+2] y (word), [+8] movement flag (byte), [+9] state (0 = not moving/done, !=0 = moving; set to 3 when y<0), [+0xa]... the record is 10 bytes.
+- Motion table: segment 0x365a (emu\seg365a.bin, signed dx,dy byte pairs). Every frame [1eff] += 4; the k-th particle reads its offset at [1eff]+2k: position += (dx,dy) -> a different push every frame (that is why it scatters).
+- Start: 49e8 -> 50ca (start position from the player, [21f1]=x/40, [21ef]=..., this spawn routine is 50ca..54fe), sound 8, [1fc1]=1.
+- End: 4d9a: if every particle has [+9]==0 -> [1fbf]=0 (done). Drawing: the sprite of the 2a0c records has not been looked up yet.
+- MISSING: the full formula for the spawn positions (50ca..5160), the particle sprite, and the exact effect of the 4a27 y<0 rule.
+- ADDENDUM (63): spawn 50ca: every nonzero-color pixel of the 16x16 pose on screen is a particle (row-major, max 177), its position is the top-left corner of the box ([5591],[5593]) + (x,y), its color [+8]. Drawing 5060: 1 pixel in its own color, if inside the level. y<0 -> [+9]=3, the eraser (4ff3) sets it to 0; when all are 0 -> end. The start of the table (2048 bytes) natively: src\explode_tab.hpp (even on the deepest level <90 frames, offset < 360).
+- IMPLEMENTED natively: on death and at the one-time bonus entrance (Game::explode 1/2, main.cpp parts). After death respawn, after the entrance 63 frames, then transition. The origin of the source table (which file / whether generated) is unknown.
+
+## 64. DEATH: BURST (1000:4d4e) ✔ - the spiral (63) is only for the secret entrance
+- [1fbf] death kinds (49a4 dispatcher): 1 = 4d4e burst (sound 1; enemy/crushing etc., 649e/6507/6570/65d6/66ae/6720/6838), 3 = 4db9 (sound 6, 69e1), 4 = 4c87 (sound 12, the 0x754b = file 8118 "goal zone" rectangles, 6657 -> then state 0x11), 5 = 4a88 (sound 3, 607a), 0xa = 49e8 spiral (sound 8, secret bonus entrance). 3/4/5 are not native yet.
+- 4d4e: spawn (50ca, the pose's pixels), copying the 0x211a:0x162 table (177 x (vx,vy), ±20) to 0x211a:0; 4f7d per frame: pos += v, vy += 1 (byte); y >= level height -> done. End -> [1fb9]=0x10, 63 frames. Table: emu\probe29.py -> seg211a_162.bin -> src\explode_tab.hpp DEATH_TAB.
+- Falling off the bottom of the level (0xb): no burst, 63 frames. Time expired (0xc): no burst (the 63 frames have already elapsed).
+
+## 65. TELEPORT AND LIQUID ANIMATION ✔ (kinds 3 and 4 from section 64)
+- The 5 rectangles at file 8118 (DS 0x754b) are NOT goal zones but LIQUID (6630): overlap -> [1fbf]=4, surface [1efb] = the rectangle's y0. 4c87: spawn, sound 12; 4cc6 per frame: y+1; y == surface -> color 3 (5 for odd [1efd]+k); y >= surface -> x += tab[t+k] + c (c = +1/-1 alternating per particle); ends when y == (push + surface + 15) or y >= ... + 21. Then [1fb9]=0x11, 63 frames, lives -1, restart. Table: 0x1ffa:0 (LIQUID_TAB). 20 levels have liquid.
+- Teleport (69c3): [1fbf]=3, target top-left corner = (tx-8, ty-8). 4db9: spawn, sound 6 (and again on frame 0x35); over 65 frames the center moves to the target according to the DS:0x1f0d weight table (0..512, soft start/arrival), the particles get the 0x2147 swirl table ((k>>5)*256 + ((8k + 2t) & 255)); at frame 0x41 the player is at the target (center = corner + 7). Natively: Game::explode 3/4, main.cpp.
+- Kind 5 (607a, 1875 state machine, sound 3) not decoded yet.
+
+## 66. TYPE-SWITCH ANIMATION (kind 5: 1000:5f5a/6041 + 4a88) ✔ (without the gradual redraw)
+- Start (5f5a): at least 2 available types (or 1 that is not the current one), no FIRE, vx=vy=0, on ground, no hook, [1fbf]==0, normal state, DOWN button -> 6041: is the point under the feet (x0+7, y0+16) on the forbidding surfaces (490f: DS 0x74d3 = file 7998, and 0xb8b7 = file 25378, 5+5 rectangles)? If so: allowed only if [b8e9] (file 25428) != 0 and the threshold [74b3] > [b8e9]. Allowed -> [1875]=1, [1fbf]=5 (animation, sound 3).
+- 1875: 1 = waits for DOWN release -> 2; 2: LEFT -> sound 4, type backwards (4->3->2->1->4, available only) -> 4 (waits for LEFT release, then 2); RIGHT -> forward -> 5; while orbiting ([1871]==1) DOWN/UP/FIRE -> 3 (confirm, [1867]=1, [1871]=2); 3: on DOWN release 0. On switching (620d) particles with the old type's color index get the new type's color index (the body color index = type number).
+- Animation (4ace, [1871] phase, [1873] = 2*step): 0 = spreading out (12 frames), the k-th particle gets [(t+k) mod 24] of the 24 (dx,dy) pairs at DS:0xd2a3; 1 = orbiting (24-step cycle, until chosen); 2 = orbiting until step 12, there sound 5 and phase 3; 3 = reassembly: 11 frames, double step (4b38), at the end every particle is done -> the player is visible again.
+- MISSING: 62fb (in phase 3 the gradual, pixel-by-pixel drawing of the new sprite, [1863],[1865] scanning).
+- 62fb does NOT draw: according to the 0x36ce offset list (3000 pixels/frame) it rewrites the body-shadow pixels of the in-memory SPR00 sheet to the type's color index (1..4).
+- TYPE COLORS ✔ (f393): the screen palette is the level's DECOR palette (2353:0x1e8 target palette, 6-bit). Body shadow = palette[type] (1..4), body light (DAC 5) = palette[type] * 2 (max 63), on a dark level ([b920] = file 25483 == 1) / 2. Native: the player's sheet is drawn with the DECOR palette, pal[1] = shadow, pal[5] = light. (The enemy sheets still use their own LBM palette.)
+- ENTITY SHEETS ALSO use the screen palette ✔: DECOR palette 0..15, entry 5 = the furball's light body color. Differences from their own LBM palette: world 2 (8,15), 3 (7,8), 5 (2,7,8), 6 (3), 7 B sheet in 11 colors, 8 (5). The mask still uses the sheet's own palette (Canvas::blit pal parameter).
+
+## 67. EXIT TARGETS = NEXT LEVEL ✔
+- The exit portal's target ([558f]) gives the continuation, file = DATA(target+1). Levels with multiple exits: 11 -> 12 or 21, 21 -> 22 or 31, 31 -> 32 or 41 (hidden jump to the next world), 73/74/75/77 -> 174/175/177/178 (bonus branch), world 9 (81..92, 181..190, 281..285) is a labyrinth: several exits with different targets; 85 -> 1 (end?).
+- Native: Game::nextLevel; within the same world (or > 81) it starts directly, for another world the world map comes (the original shows the map and saves at <= 80).
+- The status bar (SPR99) is also drawn with the screen palette (the mask with its own palette).
+
+## 68. OPL3 EMULATOR DOWNLOADED (for music)
+- Nuked-OPL3 (nukeykt, LGPL 2.1): `third_party\nuked-opl3\opl3.c`, `opl3.h` (GitHub master, 2026-11-22). Not wired into the native engine yet; the KMD music player is being built for it.
+
+## 69. MUSIC DONE ✔ (KMD player, segment 8dd3 -> src\kmd.hpp, Nuked-OPL3)
+- Time base: INT 1Ch (1000:0892) -> 8dd3:32bf -> 34d2 tick, PIT divisor 0x5d37 = 50 Hz (enabled by [13fc]==1). Song change (1000:08be): if the file name differs, 32c9 load + 33cc start. In a level DS:b9cf[world] (desert2, pyramid2, lagon2, foret2, fin2, souster2, village2, montagn2, chateau2, machine2), if [20ee]==1 the variants without "2" (b9e3); menu/map: intro2 (0912, DS:beea).
+- Format: header 0x8a bytes ([0] instrument count, [1] order length, [3..0x82] order, [0x83..0x86] BD/SD/CY/HH instrument, [0x87..0x89] note of channels 6/7/8), instrument 0x1c bytes (from +0x10, 11 OPL bytes: 20/40/60/80 mod+car, E0 mod+car, C0), patterns 64 rows x 30 bytes (6 x (note, instrument, effect, parameter) + 6 percussion bytes: BD bits, HH/CY/-/SD/BD volume). ProTracker-like: Amiga periods (cs:0x2139), period -> OPL word table (cs:0x139, computed by 3ded), volume table cs:0x315d, effects 0..F and E0..EF.
+- Faithful port including the original's bugs: arpeggio phase 0 aborts the remaining channels of the tick (pop di/ret), E1x always slides by 2, EC does not write, tremolo looks at the sign of the vibrato position, a negative period indexes into the segment's channel structures, a 0/0xff percussion instrument reads from the register cache, after a B jump the remaining channels of the row still read from the old pattern (les di), the speed [8b] is kept on song change (initially 6).
+- VERIFICATION: emu\probe32.py calls the original player (3d4c, 32c9, 33cc, 32bf) and logs the OPL writes; native\tools\kmdlog.cpp does the same with the native player. All 22 songs for 6000 ticks (2 min/song) in sequence: 374416 writes, BYTE-IDENTICAL.
+- Native: audio.hpp (SDL 22050 Hz, 50/22050 tick accumulator per sample, OPL3_GenerateResampled), build.bat compiles third_party\nuked-opl3\opl3.c separately. M = sound/music on/off (muted by default). Trial: tools\kmdwav.cpp -> build\desert2.wav, intro2.wav.
+
+## 70. THE ORIGINAL MENU AND INTERMISSION SCREENS (segment 89fa) ✔ native (src\frontend.hpp)
+- Main flow (1000:049a..05d6): intro2 music (0912) -> 12af TINIES.LBM + ZOOM.LBM logo (4 frames, 132x72, (96,16), 5 retraces each), 1242 KALISTO.LBM, 1457 MADEBY.LBM (credits) - each 600 (madeby 1200) retraces or a button ([140d]); on a button [15d]=0, the rest is skipped and the menu comes (89fa:06e5); without a button the demo (DEMO1-3, [558f] = 0x34/0x23/0x18) - the demo is NOT implemented (the native one restarts the intro).
+- Timing: every step is one VGA retrace (35be, 70 Hz); fade in/out 64 steps (2d70/2df1: DAC = palette * bl >> 6, from the fa00 palette of the 0x5092 buffer = the last loaded image).
+- Texts: DAT\MESSAGES.ENG (LANG.EXE leaves the language in VGA memory, [145], 1 = English), "txxt<key>" + CR LF + line(s); for lists the n-th element wrapping around (1f7e). Large font (1d26): FONT.LBM 10x10, DS:0x175 table (a-z 0.., A-Z 32.., 0-9 64.., space 58), centered per line ((32-length)*5), '|' line break (first line -9, +14). Small font (1b3b/1c21): from row 97 of the MADEBY image, 5x6, x = (c-0x40)*5+0x2f, then the font row is erased.
+- Main menu (06e5): blank page + FONT.LBM; "Replay previous game" (y20), Game A-D: "<name> <level name from the txxt***l*** list>" (y40,55,70,85), New game (120), Sounds setup (140), Choice of music (155); pointer = FONT.LBM (0,32) 56x48, y = {25,40,55,70,105,125,140,155}[cursor]; 7200 retraces of inactivity -> back to the intro. The 8th (hidden) item only if [16a] >= 10 (epilepsy test / Sausage / Black screen / Noise, 0d91) - in the running original [16a] = 0, so it does not appear.
+- New game (08c4): "Restart game:" + Game A-D + Return to menu; the chosen slot's progress becomes 0 and it starts. Sounds (0bf6, SONS.LBM) / music (0ac1, MUSIQUE.LBM): left/right = [20ec] sound on/off, [20ee] Classic ("2" songs) / Fun (the ones without "2"); pointer FONT.LBM (88,32) 16x20, x 0x68 or 0x128, slides 8 px/retrace, the background from the 0x9600 page.
+- Save DAT\GAMEDAT.BIN (1000:1d46/1dfe): 10 words [20e2..20f4] (slot, 4 progress values, sound off, Fun music, menu cursor, restart cursor, epilepsy flag), per byte ror 2 ^ 0xe9. Native: GAMEDAT.BIN next to the exe, same format.
+- Start: [558f] = (progress / 5) * 5 (0510), 494c: 5 lives (the native engine started with 3 so far - fixed). Level end (e72d): <= 0x50 -> progress = next index, save; then 0580: 217d (world-start WORLD MAP animation, PLANET.LBM + SPRITE2/3, 230f - NOT native yet), 225a: PRESENTn.LBM (n = index/10+1, only when index%10==0) 360 retraces or a button, then "Press any button" (y180) and waits for a button; 1e54: index < 0x50 -> INTER.LBM + "***v***|***a*** ***l***|level ***x*** !" (the FONT pixels with the INTER palette, y95), on a button.
+- Game over (6ceb: after death [1ef7]==0 -> 6d79 -> 89fa:2170): INTER + element ([558f]+[2070]+[2072]) of the txxtgameover list, then again from the slot's 5-block with 5 lives (0506). Time expired in a bonus level: 215f (txxttimeout) - not native.
+- Not yet: demo, the hidden menu item. (89fa:0/e7/142/23b are NOT tutorial images but intermission animations - 72.)
+- Test: FURY_FRONT=1 FURY_KEYS="200:k,430:f" fury.exe <folder> 1 <retraces> image.ppm (u d l r f k = up, down, left, right, fire, any).
+
+## 71. WORLD MAP (89fa:217d -> 230f) ✔ native (frontend.hpp planetScreen, tables: src\map_tab.hpp from 89fa:3603..3993)
+- Only when index % 10 == 0 and <= 0x50, BEFORE the level load and the music change (the previous song plays). PLANET.LBM -> both pages + 0x9600 background; SPRITE2.LBM (via the PIC\ANI.LBM temporary file into the 0x4092 buffer) = animations; SPRITE3.LBM (0x5092) = the machine's large frames + the palette.
+- Double buffering: page flip per frame, 35be + 27fc (with 3 retraces inside) + 2b2c = 4 retraces/frame (+1 during fade-in, 2e38). Fading from 1 in steps of 4.
+- 27fc: 11 looping animations (CS tables (srcx,srcy), target position/size in code), restoring the old positions of the shooting star and the marker from the background; [51a5]++.
+- 2b2c: shooting star ([51a5] >= 0x64: the 0x36c3 table, -1 -> 0), static decorations, the PATH: points (x,y) of the 0x3993 table (y=-1 segment boundary, y=0 skipped) in color 0xef; the segments before [51b9]=index/10 fully, the last one (index/10-1) one point per 4 frames; the marker (SPRITE2 (frame*8+direction, 0x88) 8x8) follows the last point at 1 px/frame (-3,-3); fixed (65,109) in world 1.
+- 0x50 (machine): 25d4 - during fade-in and for 100 frames 266d copies the SPRITE3 frames to (216,152) / (184,120) onto the page AND the background (the machine rises), plus an animation ([1401]).
+- On a button it fades out; then the world-start image (225a) and the level intro (1e54).
+- Test: FURY_FRONT=1 FURY_PROG=30 FURY_KEYS="200:k,430:f" fury.exe <folder> 1 1400 image.ppm.
+
+## 72. INTERMISSION ANIMATIONS (89fa:0 TIME, e7 VIE, 142 EXP, 23b ACIDE) ✔ native (frontend.hpp cinematic)
+- Triggers (1000:e1f6 state dispatch, [1fb9]): 0x10 (end of burst) -> e7f1 -> EXP; 0x11 (liquid) -> e828 -> ACIDE; 0xc (time expired) -> e858 -> TIME; 0xb (fall) -> no animation; after each of them 6ceb (restart / game over). Level end (e70b) and bonus exit (0xe, e8a6): if [0xc] == 1 (gained a life: 100 coins 5ee2 or extra life 5f2f) -> VIE. Time expired in a bonus level (0xd -> 6d1e): 89fa:215f INTER table with the txxttimeout text. None in the demo.
+- Player (0296): X1 = PIC\xxx1.LBM (0x4092), X2 = xxx2.LBM (0x5092, the palette too), X3 = xxx3.LBM (0x6092); frames 104x100 from positions (0|0x68|0xd0, 0|0x64), image in the (108,20) window, double-buffered, 6 retraces per frame. X1 6 + X2 6 frames, then the first 4 frames of X3 in a loop, meanwhile one 2e7f per frame: brightness down from 64 by 1 (immediately 0 on a button), < 0 -> end.
+- Text (black background, y=0x8c, FONT.LBM): TIME = element ([558f]+[2070]+[2072]) of the txxttimeout list; EXP = "GAME OVER" (txxtgogo), if [1ef7] == 0.
+- Palette: TIME rewrites colors 96..111, EXP colors 32..63 to the type's color (1 = (62,62,0), 2 = (62,0,0), 3 = (0,62,0), 4 = (0,0,62)), per element the nonzero components -2 (TIME -3 for type 3).
+- Native: Game::cine / deathCine / lifeGained / bonusTimeout; main plays it, then Game::afterDeath(). Test: FURY_FRONT=1 FURY_CINE=1..4 FURY_FURRY=1..4 [FURY_NOLIVES=1] fury.exe <folder> 1 <retraces> image.ppm.
+
+## 73. DEMO ✔ (playback) + LEVEL START + VGA-PLANAR EMULATOR (physics oracle)
+- Demo (1000:052e, 0842, 0802): DAT\DEMOn.BIN, 1 byte per frame (bit0 left [1f91], bit1 up [1f95], bit2 right [1f93], bit3 down [1f97], bit4 fire [26e8]), max 0xfa0 bytes to DS:0434; [433] = 0,1,2 cycling -> [558f] = 0x34 (DATA53), 0x23 (DATA36), 0x18 (DATA25); 5 lives, type 1; no world map/presentation/level intro (0594, 05af). A button during the demo (4210): [3]=1, the furball bursts ([1fbf]=1); after death (6cef) 6d79 -> 049a: if a button was pressed -> menu, otherwise the intro again and the next demo. No EXP animation in the demo (e819). Native: main.cpp startDemo/endDemo, Game::demoMode/demoOver; test: FURY_DEMO=0..2 fury.exe <folder> 1 5000 x.ppm (per line "D<frame> byte xf yf vx vy type").
+- LEVEL START (1000:e1f6 states, measured with the emulator): 0 (1 frame), 1 (63 frames, e317: crossfade of 18 colors 0970), 2 (1), 3 (e354: entry animation, the DS:1fc7 table 8,12,..,28,0x46,0x64 every two frames; at 0x46 the player is put in place: [2070] = ([74af]+8+7)<<5 - so +15, not +16), 0x64 -> 4 -> 5. Physics (550d, [1fb9] <= 5) counts from frame 78. The clock (2825) runs throughout. Runs on every (re)load (5db, 6d6e). Native: Game::intro (78 frames), the player is not visible until then; respawn (x+15)<<5.
+- EMULATOR: in the full run the player's collision reads VGA memory (before 550d es=a000, f78e point collision) -> in the plane-less emulator the player did not move. Fix: emu\vga.py (A000 MMIO: 4 planes, latch, map mask, read plane, write modes 0..2, bit mask, logical function) + short-circuiting the 1000:fb04 frame sync (2353:017a := 223). emu\probe36.py <instructions> <output>: per frame (at 0802) xf yf vx vy state ... -> emu\demo_oracle3.txt (DATA53, 1200+ frames).
+- COMPARISON (demo 1): frames 78..86 match frame by frame (falling). FIRST DISCREPANCY on landing (frame 87): original y 2328 -> 2352, bounce vy=-53 and vx=+6 (slides off the ledge, on frame 109 a +162 unit jump in x = sideways push-out), the native one stops at 2288 (2 px higher), vy=-48. The native vertical/sideways collision (game.hpp 340-364) is an approximation; the faithful port: 79c6 (integration + slope following: below), 7b50, 7e00, 5733, 6dc3, f78e. Because of this the native demo dies on frame 272 (enemy).
+- 79c6: x += vx, y += vy; if vy == 0 and the point (x>>5, (y>>5)+8) is solid: searches downward 1 px at a time up to 8 px (y += 0x20..0xe0), if there is nothing under the feet either, looks 1-3 px sideways and vy = |vx|.
+
+## 74. PLAYER PHYSICS VERBATIM (1000:550d chain) ✔ - demo 1 matches frame by frame up to frame 234
+- Order (550d): 582f, 5a36, 5d78, 59b5, 73cf (under a moving platform: 757b, carrying 748e/7529/7552), 6e5a, 5733 (ground), 77fe (velocity), 71ec (spring: only entity 0), 77b1, b890, 7092, 79c6 (integration), 70f0, 6dc3 (edges), [206e] saved -> 7b50/7e00 -> back, 6e14, 7149, 7292 (platform collision with 757b), 55a5, 82f9.
+- f78e = terrain pixel (the VGA 16-color bit-planar level image; the native solid() gives the same). 81ff = meter: steps from (X,Y) in (dx,dy) steps while FREE (free: tile rule, y >= level height, or a solid pixel that is passable according to 75eb); returns the remaining step count.
+- 75eb: inside the box (x <= x0+(x1-x0)-8) of an active type-1 entity with a nonzero [+1] flag the terrain is passable. 757b: a type-0 entity with flag 0 at its OLD position ([+0x4c],[+0x4e]).
+- 5733 / 5712: the X point in the foot row (Y+8 or Y+7); if free, from the first solid among X+1..X+15, 16 points backwards -> [206e].
+- 77fe: the native version was already exact; 77b1 (NEW): if (X,Y+8) is solid and (X+1,Y+8) is free: vx += 6, otherwise if (X-1,Y+8) is free: vx -= 6 (rolling off the edge).
+- 79c6: (Xo, Yo+8) from the old position; x += vx, y += vy; if vy == 0 and (Xo,Yo+8) is solid, and the new (Xn,Yn+8) is free: downward Yn+1..+7 to the first solid y += 0x20*k; if none, on a hit at (Xo+-1..3, Yo+7) (to the right if vx <= 0) vy = |vx|, y += |vx|.
+- 6dc3: x < 0x100 -> 0x100 (vx <= 0 -> -vx); y < 0x100 -> 0x100; x > width*32-0x100 -> clamp there (vx >= 0 -> -vx); 16-bit unsigned comparison.
+- 7b50 (vy > 0): loop: 5712 ground -> y-1 px, vy = -|vy|*0.8, while ground: y-1 px; otherwise 81ff(0,+1,8) = n: n == 0 -> done; y -= n px; next to the found point (ex,ey) (ex+1,ey) free: (ex+2,ey+1) solid -> bounce, otherwise vx = vx*7/10 + vy*7/10, vy = 0 (slide right) and again; (ex+1,ey) solid: (ex-1,ey) or (ex-2,ey+1) solid -> bounce, otherwise vx = -((-vx)*7/10 + vy*7/10), vy = 0; bounce: vy = -|vy|*0.8 and again. Then 81ff(-1,+1,3) x+=n, (+1,+1,3) x-=n, (+1,0,8) x-=n, (-1,0,8) x+=n (vx sign away from the wall, *0.8), (0,-1,6) y+=n.
+- 7e00 (vy == 0): as above, but 557f/5581 flags from the (ex-1,ey-1)/(ex+1,ey-1) points (with 75eb), then (+1,0,8)/(-1,0,8) depending on the flags, (-1,-1,5): x+=n,y+=n,vx=-vx*0.8; (+1,-1,5): x-=n,y+=n. vy < 0 (8029): (0,-1,6) repeated: y += n, vy = |vy|*0.8; (+1,0,8), (-1,0,8); (-1,-1,4): y+=n, x+=n, vx = -vy*0.8, vy = -vx*0.8; (+1,-1,4): y+=n, x-=n, vx = vy*0.8, vy = vx*0.8.
+- LEVEL START: 78 frames (the 0x46 value of state 3 repositions the player for 2 frames, physics counts from frame 78). ENTITIES move during this too (and during death/burst) -> Game::moveEntities() every frame.
+- Result (emu\probe36/37/38 + native\tools\democmp.sh, entcmp.py): the player matches frame by frame for frames 79..234; the jump is still exact; 181 levels run.
+- REMAINING (further demo discrepancies): faithful port of the entity update 2fc9..33a4: arrival/sub-record switch (4036?, e2 turns one frame later), diagonal movement (mt 1/5: DS:c46f direction table + 15a8 angle, 1/4 px fixed point [+0x5e],[+0x60]; e4 deviates from frame 4), the projectile hit (e7 gets hit on frame 193 in the original, not in the native one), walkers' wall/edge tests (38af, 399b), crates (3b16, 3d8b).
+
+## 75. TRANSFORMING BEAMS ✔ (reported by the user on level 2; present on 24 levels)
+- Data: DS:0xb817 (file 25218), 20 rectangles x 8 bytes (x0,y0,x1,y1; -1 = none). By index: 0-4 -> type 2 (red), 5-9 -> type 3 (green), 10-14 -> type 1 (yellow), 15-19 -> type 4 (blue). (The table starting at 25378 is already the next one, b8b7.)
+- Passing through (1000:6ad8 / 6bf5, in the 65f8 zone handling): if [187d] == -1, the first rectangle overlapped by the player box ([5591],[5593] .. +15) -> [187d] = index; otherwise (no overlap) the box corner goes into [183f],[1841] (the position before entering). Inside: if the box exited to the right (x0 > r.x1) and the entry x+15 < r.x0 (came from the left), or left / down / up from the corresponding opposite side -> availability of the given type ([b807]/[b805]/[b809]/[b803]) = 1 - value, sound 9, HUD (29d0); if it exits where it entered: nothing. In both cases [187d] = -1.
+- Sparks (0b52 at level load, 0cce per frame, only if the rectangle is visible on screen): 30 per beam (1ffa:0258, 6 bytes: x, y, dx, dy); start position = corner + DS:d03f table (x,y) wrapped to the size (x += x0 - x1, while > x1), direction by (30-k) & 3: 0 (+1,+1), 1 (-1,+1), 2 (+1,-1), 3 (-1,-1); per step x += dx, if > x1 / < x0: dx = -dx and clamp to the edge; same for y. Drawing: d422 one pixel on the level image, its color is the type's palette index (1..4, [26e6]).
+- Native: Level::beams, Game::beamStep / initSparks / sparkStep (sparks stepped for beams on screen), main.cpp drawing (below the entities), EvBeam -> sound 9. Test: level 2, FURY_REPLAY (right + jump) FURY_REPLAY_START=3088,1808 -> the green type appears on the HUD.
+
+## 76. ENTITY SYSTEM VERBATIM (1000:2fc9 and its subroutines) ✔ - src\entities.hpp, on the raw 0x698-byte records
+- The native port works with the original DS addresses (EntCore::m = DS:7613..b803, W(si + 0x48) etc.); Game derives from it and provides the globals (virtual F = f78e, inWater = 490f, PX/PY = [2070]/[2072], hook, keys, camera, teleports, water rectangles). The old EntityDef-based approximation is gone (it even skipped the entities that start inactive - on 41 levels).
+- Record and sub-record fields: see the header of entities.hpp. States: 0 inactive, 1 active, 2 disappears (the next frame's d93f sets it to 0), 4 teleporting, 0xa hit flash (one frame: d6d7 draws the mask in white and resets it to 1).
+- Main loop order (0627..071f): 198c/178e clear -> d93f (old position = current, [36]=[34]) -> 2fc9 update -> 5361 entity teleport -> 1974 debris -> 1506 enemy projectiles -> d546 draw: type 0 -> 550d player physics -> 09a5 burst -> 643f crushing -> d5a9 draw: type 1 (harmless, then dangerous) -> 2481 shots -> 45c8 flame -> 65f8 zones (66d8 projectile, 6740 touch) -> 185e/1a4c/d67a draw: projectile, debris, type 2.
+- f78e reads the VGA page: the terrain pixel + the pixels of the entities drawn SO FAR (for masked drawing per the mask, for [+4]==0 the full byte-rounded rectangle). So the physics sees type-0 entities (platforms, crates), the shots and the touch test see type 1 as well, 2fc9 / 1506 see neither. On empty tiles (e.g. coin) the pixel does not count. Native: Game::entLayer + entPixel.
+- 2fc9: activating an inactive entity: player box inside the +0x10 rectangle / outside the +0x18 rectangle / position of another entity (+0x20..0x32; the original uses the sub-record +0..+6 fields as the box here - wrongly, but that is how it is). When active: water level ([522b] += / -= sub-record +0x38..0x3b), wind switch (+0xb: bit6 = disable, otherwise enable), 37e7 animation (period 6 - speed), 3e6a movement, for a gravity sub-record (+0xa) 3b16 pushing / 3d8b rope pull / 38af support / 399b falling (water: 0.5 braking + splash, landing 0.8 rebound, sound 11) / 3555 teleport, 143c shooting, 4036 arrival, 361e goal conditions, 33a5 falling out.
+- 3e6a: speed < 3: [50] countdown (from 5, steps 1 when below 2+speed); otherwise step = speed-2. Type 0: per axis (x first), the step decreases down to 1; 1 and 5 (x3): the DS:c46f 24-direction table (15a8 sectors: dx > dy*4, *3, *2, /2, /3, /4) in quarter pixels ([5e],[60], x = [5e]>>2); 2/3/4: following the player 1 px at a time + 33bf push-out from the terrain.
+- 4036 arrival: tolerance max(speed-3, 0), for type 5 (tolerance+1)*3; the target = [66] (forced) or sub-record +4; snaps to it, sub-record = target, [58]=0, [50]=[52]=5 (the [53] timer also 0), [66]=-1; the new sub-record's +0x36 -> state 2 (the rest of the frame is skipped); +0xc -> activates an inactive entity.
+- 361e (if [66] == -1): player in (+0x10 -> target +0xe) / out (+0x1a -> +0x18), other entity in (+0x24 -> +0x22) / nowhere (+0x2e -> +0x2c), timer (every 3rd frame [53]++, = +0x9a -> target +0x9b), water surface in the sub-record's +0x40 rectangle -> target +9.
+- Shot (2481): x += vx; the first entity in state 1 with nonzero health, if x in [e.x-16, e.x+(x1-x0)-8], y in [e.y-7, e.y+(y1-y0)] (the frame rectangle is sub-record frame 0) -> with [+4] 0xa, sound 21, health (byte) -= damage, <= 0 -> state 2 + burst (09a5: over 10 frames one debris cloud each per the DS:d3cf table, size = +0xa); otherwise outside the screen band, terrain (x+4,y+3), water (x+4,y+3) -> disappears; terrain (x+8,y+4), (x+12,y+3) -> debris (191d, sound 20).
+- Enemy shot (143c): timer (6-[68])*16-12 frames, the shot point relative to the sprite rectangle (sub-record +0x3c), kind [6a]: 2 right, 3 left, otherwise a direction aimed at the player (4: double, 5: triple speed). 1506: movement in quarter pixels, debris at a wall, disappears off screen. 66d8: within the player's 18x18 surroundings -> death. Image: SPR99 (256,0) 8x4, mask 4 rows lower; debris SPR99 (frame*16, 0) 16x16, mask +16 rows.
+- 6740 touch: state 1..3, danger bit for the type (1->2, 2->8, 3->4, 4->1), [34] != 0 (drawn), box overlap, AND one of the player's 4 extreme points (L,T+8), (L+15,T+8), (L+8,T+15), (L+8,T) is solid on the page. 643f crushing: a type-0 entity above the head / below the feet / at the side moved toward the player and according to 81ff there is no room there -> death.
+- Teleport of a gravity block (3555/5361/53ff): one at a time; 31 frames between source and target center (weight = frame/32), z = DS:d34f, the pixels with perspective (40000/(z+400)/128). Rope (7045): the anchor in a moved entity -> anchor and player move with it.
+- Verification: tools/democmp.sh 0 -> demo 1's player path matches up to frame 388 (previously 234); tools/entcmp.py with the probe38 (0..240) log: every entity matches in every frame (including the 0xa flash on frame 193). The discrepancy at frame 388 is the approximate port of the hook (type 3).
+- Still missing: the splash droplets (44ea, only the sound is there), the idle "pushing" poses (pushPose), the effect of the water-level shift ([522b]) on the water rectangles (0deb).
+
+## 77. INVISIBLE ENTITIES, ENTRY ANIMATION, SPIRAL (reported by the user) ✔
+- BUG (after section 76): the DS address of [34] (visible frame) is above 0x8000 from the 2nd record on; read back as signed, the drawing and the entity-layer collision got a 0 rectangle -> entities after record 1 (e.g. the passable / disappearing secret walls, plants) were not visible. Fixed: UW(si + 0x34).
+- Entry animation (e354, state 3 of the level start): in frames 65..76 the SPR99 32x32 frame of the DS:1fc7 table (8,12,16,20,24,28 -> x = value*8) (y=0, mask y=32), every two frames, at the top-left corner of the start position (or checkpoint, [74af]); at 0x46 (frame 77) the furball appears ([204f+0xc], AFTER 2fc9, hence playerOn = intro == 0). Quick entry ([558c]=1, re-enterable bonus entrance, 6975): in state 0 immediately in place, state 3 (animation) is skipped -> native intro = 65, entryAnim = false.
+- Spiral (secret bonus entrance, 49e8/4a27): the k-th particle in frame t gets the (dx, dy) pair at byte [4t + 4k] of segment 0x365a (si = 2k, di = [1eff] + 2k, the sum of the two); the native one used 4t+2k so far (which did not give a spiral). The table is now the full 8 KB (emu\seg365a.bin).
+- Before the entry animation (frames 0..64) the furball is not visible (the native one drew it in the particle branch so far); after the spiral (49e8 -> 54ff) also not until the transition (Game::hidePlayer).
+- Not yet: the "ghost image" on the page of entities with [+6] == 0 (never erased) when their state changes.
+
+## 78. EXIT EFFECT (1000:e539, state 6) ✔
+- After the exit (68a6: [1fb9]=6): sound 7; 41x25 displacement map (byte column x, 8-row block y; u = x-20, v = y-100): offset = (-u - (v>>6)) rows + ((v>>3) - (u>>3)) bytes. Over 63 frames ([21ed] 0x3f -> 0): the page window (41 bytes x 200 rows, at the camera position) is cleared to black, every byte of the previous frame's image (8 pixels, 4 planes: write mode 2, bit mask 0 = latch copy) goes to the place given by the map (the map row changes every 8 rows), 7+7 bytes of the middle column (byte 20) shift by one row (up toward 0x70, down toward 0x64); meanwhile the palette darkens (10970, DAC = color*[21ed]>>6). Then: VIE, save, next level.
+- Native: main.cpp in the first frame of levelDone (on the screenshot); test: FURY_EXITFX=<frame> FURY_TP=1208,136 fury.exe <folder> 1 300 x.ppm.
+
+## 79. TYPE-SWITCH ANIMATION FIX + BODY-COLOR REPAINT
+- 4ace: spreading out (1871=0) uses the 4b1c loop, which adds the push TWICE (d2a3 table, (t+k) mod 24) -> steps 0..10 are double, step 11 (transition into orbiting) single; orbiting (1, 2) single; the 2->3 transition frame (step 11) and the reassembly (12..22) double, done after 22. The native one only doubled the reassembly so far.
+- 6229 / 62fb: the index-1 (body) pixels of the 208x336 part of the player sheet (SPR00) are put into a list once (5489 pixels); in the reassembly frames 3000 pixels/frame get the new type's color (62fb, 4ae9), at level start all of them (ee98). Native: main.cpp recolOrd/recolT (gradual repaint over 2 frames).
+- The beam (6bf5) only toggles availability, it does NOT switch type: the furball's transformation is always the DOWN-button switch.
+- The crumbling rocks of level 2 (entities 1..6): sub-record 0 -> player in the (x+8..x+24, 79..80) rectangle -> 1 (5 frames, anim. speed 3, timer 4 -> 2) -> 2 (+0x36: disappears); the terrain below them has holes. Native test: FURY_TP=912,60 -> disappears by frame 100, the player falls.
+
+## 80. ROPE (type 3) - SURVEY, drawing done
+- Drawing (d1fe -> d33a / d422): the rope point chain (DS:1412, 10-byte records: x, y, angle, ?, length; [1410] = number of wrap points); the segments are Bresenham lines, pixel colors 13 / 14 alternating ([26e6] = 0x0d0e, xchg per pixel and per segment); not below the level bottom. Erase: d2a2 (the previous chain from the DS:1606/1608 copy, with background restore). Native: main.cpp (still only anchor -> player, y+3 for the side rope).
+- Full physics (NOT yet verbatim in native): ce6d launch (gravity entity standing 9 px to the side -> [208e] side rope; otherwise ([208c]) the rope flies up / diagonally), c68e wrapping (b9d6: searches for a terrain pixel in the triangle of the old and new player position and the anchor, with self-modifying code), c7c1/cca6 unwrapping (centroid of the 4x4 terrain pixels around the corner point and the sign of the rotation direction), 6e5a/7045 a moving entity carries the anchor, 7092 tangential velocity, 70f0 position from the angle ([2068], [2090] length), 7149 back on collision (-0.8 angular velocity), 6e14 side rope: max 16 px, 7292 platform collision, d12c..d1fd release (shot from angular velocity). Variables: [2078]/[207a] anchor, [2064] length, [2066] angle (1/64 half degree), [208a] angular velocity, [208c] 0/1/2/3 (3 = release), [208e] side rope. Sin/cos: DS:c4ff / ca9f (d25e / d27f).
+- Gaps found along the way: b890 swimming (water: [209a] 1..3, buoyancy, 0.8 braking, splash), 71ec spring (sub-record +0x37: vy = -300, -390 with UP).
+- DOTTED BLOB (the user's video, level 2, after the second green beam) = df2d: after drawing the player, if the current type is no longer available ([b805]/[b807]/[b809]/[b803] == 0, e.g. the beam took it away), the all-color-0 16x16 image at SPR99 (272, 96) or (296, 96) is drawn onto the furball through the (…, 112) checkerboard mask (the two masks alternate with the parity of the clock [b8eb]) -> every second pixel black, a flickering dotted disc. Native: main.cpp; test: FURY_UNAVAIL=1.
+
+## 81. ROPE VERBATIM ✔ (src\rope.inc) + moving platform, spring, swimming
+- Launch (ce6d, at the end of the frame, 0707): on FIRE edge ([2205] latch), type 3, normal state, no switching, [209a] < 2. On the ground first a side rope (X+9, then X-9: stationary gravity entity -> [208e], the player's point y+3), otherwise the anchor steps upward from the player's center while solid (f78e); RIGHT/LEFT: diagonally, after 70 rows both buttons are cleared and it restarts vertically; 100 rows / level edge / y < 0 -> none (sound 15). Hit: [208c] = 1, sound 16 (side rope: 17). Length = ceil(sqrt(d²+1)), min. 10; 7092; angle 0 (LEFT +0x1680, RIGHT -0x1680).
+- Holding (d12c): without FIRE, or if the anchor is not solid (for the side rope |y - anchor y| > 4) -> release: pendulum: v = w*r/0xe8, vx = cos*v/640, vy = -sin*v/640 (DS:c4ff / ca9f tables: src\sincos_tab.hpp), [208c] = 3; the next frame's d2a2 erases everything.
+- Swinging in the physics: 77fe (no jump, w *= 0.95 / 0.98, [2090] = r; UP: shorter (> 10), DOWN: longer (< 100)), 7092 (the tangential velocity component -> [2088], v = 0), 79c6 (w += [2088], [2068] = angle + w), 70f0 (position = anchor + r * (sin, cos) / 20), collision resolution, 7149 (if it moved it: back to the old angle, w = -0.8w), 6e14 (side rope: max 16 px), 7292 (the player's corner inside ANOTHER moving solid entity -> release), 6e5a (the chain's points with a moving entity; mixed -> release).
+- Wrapping (c68e, 06e0) after the 06a3 angle change: b9d6 rasterizes the triangle of anchor / current / previous player position (two branches by angle: downward left to right, or upward right to left; 8.8 fixed-point edges, with bp per half-triangle), the candidate pixel's color is 0 or >= threshold, > 4 from the anchor (Manhattan), not an "empty" tile, and the cross product with the rotation-direction sign; selection via self-modifying code: min/max cx (position within the row) or min/max bp (the row) according to the angle quadrant and rotation direction. New point if the length > 6; the point stores the old angle, the angle change and the old length; w *= old/new length.
+- Unwrapping: cca6 (rotation opposite to that at wrapping, and the angle passed the wrap angle) and c7c1 (centroid of the solid points of the 24-pixel ring around the anchor and the player on the two sides of the anchor-previous point line) -> old angle / length restored, w and the angle remainder scaled by the length ratio.
+- Drawing (d1fe): the chain segments, color 13/14 per pixel, one more swap per segment.
+- 73cf moving platform: the foot point (Y+8) inside a moving (speed != 0) solid entity -> x and y move with it (when carried upward the rope releases); Y+9..13 -> y with it; Y+14..19 -> half of y. [26dd] forbids type switching. (The native one only had an invented "carry" so far.)
+- 71ec spring: entity under the feet (Y+9), sub-record +0x37 -> vy = -300 (UP: -390), [558b]: no vy limit until the next landing.
+- b890 swimming: (L+7, T+6) inside a water rectangle -> [209a] 1 (surface) / 2 / 3; 77fe does not run; buoyancy -3, LEFT/RIGHT +-9, UP -8 (not at the surface), type 4 DOWN +8, 0.8 braking; splash on entry (sound 10).
+- End of teleport: 4d9a clears it in the next frame -> one more frame without physics (p.cool = 2). End of death: vx = vy = 0.
+- RESULT with the demos (emu\demo_oracle4.txt, all three demos): DATA53 matches frame by frame up to frame 883 (previously 388), DATA36 up to death (frame 2763), DATA25 up to death (556). DATA53 frame 883 (emu\probe39.py: the VGA page on entry to 550d; natively FURY_PIXDBG=<xf>): in the original 3 pixels on the page differ from the clean level image - a 14 (solid) at (349,56) and two 4s -, "garbage" left over from earlier drawing (particle / spark / rope), which the collision also sees. The logic of 81ff and 7e00 is identical. Imitating it exactly would require a full drawing/erasing model of the two VGA pages - not implemented.
+
+## 82. CLIMBING OUT OF WATER + DIGGER POSE (reported by the user: on level 3 the red one cannot get out of the water; rock breaking has no animation) ✔
+- 582f (start of the 550d chain): at the surface ([209a] == 1), LEFT (vx < 0) / RIGHT (vx >= 0) held, if (X-8..X-12 / X+8..X+12, Y-2) are all solid and above them (Y-3) is free -> [2094] = 0x56 / 0x57. In that case 550d runs only the animation instead of the physics (5522 -> 55a1 -> 8390): 83ee / 846a, 12 frames, in the first 7 the sprite climbs 1 px diagonally each; at the end the player = sprite + 7 (y - 3), on ground, [209a] = 0, vx = -/+ 0x20, then rolling (0x15 / 0xb). Sprite: 0x56: [2190] 0x3c03 + 3*i; 0x57: 0x3718 + 3*i, at the 5th 0x3c00 (i = (frame-1)/2).
+- While swimming 77b1 does not run, and the upward checks (7dd5, 803b) have 8 steps instead of 6.
+- End of death (4d4e): because of the particle erase (4ff3) and the end check (4d9a), [1fb9] = 0x10 (vx = vy = 0) happens 2 frames later -> every frame of the DATA36 and DATA25 demos matches.
+- Digging (5a36): on FIRE edge ([2205]), sound 14, the pose ALWAYS ([2094] 0x53 down / 0x54 right / 0x55 left), 2 frames: 84f4/8539/857e - frame 1 [2190] 0x67c6/0x67cc/0x67d2, the sprite 8 px toward the digging direction; frame 2 +3, 4 px; then 0. Codes >= 0x4ec0 come from the lower part of the sheet: x = ((v-0x4ec0) % 0x500 / 3) * 16, y = (v-0x4ec0) / 0x500 * 32 + 472 (measured on the sheet; the pose rows at 600, 632, 664).
+
+## 83. SWIM ANIMATION (reported by the user: the blue furball has no swim animation) ✔ - main.cpp
+- Swimming states of the state machine (28f0:0 table): 0x28 (floating, [2190] 0x24) -> DOWN 0x50 / UP + deep ([209a] >= 3) 0x32 / LEFT 0x4a / RIGHT 0x40. Animated: 0x33 (up, 0x18, [2098] += -vy, a frame every 0x80, 4 in a cycle), 0x3c (right, 0x1400, += max(vx, 0x20), 8), 0x46 (left, 0x1900, -= min(vx, -0x20), 8), 0x51 (down, 0x518, += vy, 4). Transitions (one frame every 3 frames, forward to the 3rd/5th or back to -1): 0x3e/0x41 (0x2d00), 0x3f/0x42 (0x2d12), 0x48/0x4b (0x2d09), 0x49/0x4c (0x2d1b), 0x32/0x34 (0x3200), 0x40/0x43 (0x3209), 0x4a/0x4d (0x3212), 0x50/0x52 (0x1418). At the start of every state: if no longer in water ([209a] == 0 and rope or not a water point) -> 0x26 fall. Sprite: x = ((v % 0x500) / 3) * 16, y = v / 0x500 * 32, v = base + 3 * [2096].
+
+## 84. LEVEL SELECT (native addition, requested by the user) ✔
+- In the main menu the L key (the "L LEVEL SELECT" caption at the bottom of the menu) opens the selector: LEFT/RIGHT +-1, UP/DOWN +-5 (repeats when held), ENTER/FIRE/SPACE starts, Backspace goes back. Level index 0..0x50 (the main levels with world map, DATA01..DATA81); the default value is the current slot's progress. Starting is the same as a new game (world map, presentation, 5 lives); it does not overwrite the save. Native: Front::levelSelect, Front::pickLevel -> main.cpp beginLevel. Test: FURY_FRONT=1 FURY_KEYS="…,<t>:L,…" (the script also knows the L and b keys).
+- (85) The bubble blowing of type 4 (blue) (45c8) works only in water: [209a] >= 2 (not at the surface); the native one blew anywhere so far. The bubble's start position varies with the swim pose (DS:1c97.. tables) - not ported yet.
+
+## 86. SPLASH DROPLETS (1000:44ea / 4555) ✔
+- Start (44ea): if the impact velocity [2062] >= 0x40: sound 10, the number of droplets [199b] = (((vy-0x40)>>4)+1)*4. Into the free (+0xc == 0) slots of the 40-slot table (DS:199d, 0x13 bytes/record, end 0x1c95): vx/vy = DS:c3cb (signed byte pairs, by slot index, advances on occupied slots too), y = [1999]-1, x = [5591] (+15 if the remaining count is odd). The counter also decreases on occupied slots.
+- [1999] = y0 of the WATER RECTANGLE (after 490f si points to the rectangle; [si+2]). Callers: player b904 (only if it was not in water in the previous frame, [18ab]==0; [5591] = left edge of the box), entity 3a18 (x = center of the sprite - 7). Fixed: the native one passed the entity's +2 field before.
+- Movement (4555, in the main loop 0688, after 4210, before 49a4): x += vx, y += vy, vy++. Ends if y+2 >= level height, solid entity (757b), terrain (f78e) or water (490f).
+- Drawing (the general draw list at 1fd7, dd8d): +8 = 0x250 (SPR99 256,14), +0xa = 1 byte (8 px), +0xb = 2 rows, +0xd = 0x2a0 mask (2 rows lower). Row length 40 bytes (calibrated with the 0x20/0xc0 pair of the 185e projectile).
+- Native: Game::drops / splash / dropsStep (game.hpp), drawing main.cpp; cleared on respawn (db1d). Test: FURY_TP=80,300 fury.exe <folder> 3 99 image.ppm (the droplets after frame 97). FURY_WATERDBG=1 prints the water rectangles. The demos are unchanged.
+
+## 87. THE BLUE FURBALL'S BUBBLES (1000:45c8 / 4772) ✔ - verbatim
+- Start (45c8): [26e8]==1 (FIRE; otherwise [13f4]=0), [558d]==4, [b803]==1, [209a]>=2 (underwater), [1fbf]==0, [1fb9] 4/5. A free slot on the DS:c445 pointer list (20 records, 0x19 bytes, +0xc==0), dbde (onto the draw list, state 1).
+- Sound 0x16 if [13f4]==0; then [13f4] = 5 + (([2070]+[2072]+[b8eb]) & 3); always [13f4]--.
+- Direction: DS:1c97..1cb7 (dx, dy) according to [2094] (swim pose): 0x28 (0,0); 0x32-34 (0,-17); 0x3c/40/43 (25,0); 0x46/4a/4d (-25,0); 0x50-52 (0,17); 0x48/4b (-15,-15); 0x49/4c (-15,15); 0x3e/41 (15,-15); 0x3f/42 (15,15). In other poses si points to the record ([si],[si+2] = the slot's old x,y).
+- + random: DS:c41b byte pairs (40 of them, terminated by 0x9c), index [1c95] += 2. Start position ([5591]+7)*2, ([5593]+7)*2 (half pixel), +0x17 = 0.
+- Movement (4772): vy--, vx toward 0 by 1; x = x2>>1, y = y2>>1. Hit: entity +8 != 0, state 1..3, x >= ex-3, y >= ey-3, x <= ex+width-8, y <= ey+height -> +4 != 0: state 0xa; sound 0x15; +9--; <=0: state 2, 2608, score. Otherwise f78e(x+1, y+1) solid -> end; 490f in water -> +0x17 = 1, stays; without water -> end. End: if +0x17 == 1: [1eaf] += 5; state 3.
+- Drawing (1fd7 list): +8 = 0x160 (SPR99 256,8), 8x3, mask +0xd = 0x1d8 (256,11).
+- Native: Game::flames[20] / flamesStep(in) (game.hpp), pose2094 from main's swim pose; replaces the earlier approximation (direction computed from the buttons, without leaving the water, drawn ring). The meaning of [1eaf] is unknown (bubbleScore). Test: FURY_FLAME=1 FURY_TP=80,360 fury.exe <folder> 3 101 image.ppm (prints the bubbles).
+
+## 88. WATER-LEVEL CHANGE (1000:0deb / 0f28 / 0a28) ✔ - verified with the emulator
+- Used by 24 levels (FURY_WATERDBG=1 prints: "wlv ent ... sub ..."). The entity sub-record's +0x38/0x39 (+) and +0x3a/0x3b (-) fill the [522b+2k] budget every frame (32cf).
+- Init (0deb, part of ed82 -> ef7c: level start, respawn, return from bonus): budgets 0; for every water rectangle the file's y0 ([523f+2k]) is saved, then the surface = the first (row-major) point where 11 adjacent page pixels have color [b8e9]; y0 = its row (if none: y1+1). 0db8 (before the bonus save): y0 = file value.
+- Per frame (0667 -> 0f28, k = 0..9, rectangle -1 skipped): budget > 0 -> draining: if y0 > y1, budget = 0; otherwise the number of page pixels of color [b8e9] in row y0 x0..x1-1; if <= budget: budget -= count, 12fe (screen: row [b8e9] -> [b8ea]), 09ef (row onto the b943 list, 0), y0++. Budget < 0 -> rising: if y0 <= file y0, budget = 0; otherwise the pixels of color [b8ea] in row y0-1; if count <= -budget: budget += count, 139d (screen [b8ea] -> [b8e9]), y0--, 0a04 (list, 1).
+- The page (collision, planes 1405..140b) is updated in the NEXT frame (0664 -> 0a28 -> 10fa / 11fc, with the same color condition).
+- [b8e9] = file 25428 (switchByte), [b8ea] = file 25429 (waterAir). The rectangle indices (0..9) are in Level::waterIdx (the -1 ones skipped).
+- Native: Game::waterInit / waterStep / waterApply, ovRam (page) / ovDisp (screen) pixel overrides; solid / pixColor read the page, main draws the screen.
+- Verification: emu\probe40.py (py 3.14, unicorn) -> emu\water_oracle.txt; natively FURY_WATERLOG=1 (W lines). All 53 changes of demo 2 (DATA36) match frame by frame (2418..2471), as does the surface at the start of the level in all three demos. The run is slow (~1 hour to the end of demo 2).
+
+## 89. IDLE STATE (1, 1000:8710..9c0e) BY MACHINE TRANSLATION + pushPose ✔
+- native\tools\asm2cpp_idle.py: emu\seg1000.asm 8710..9c0e (1526 instructions, 234 labels) -> native\src\idle8710.inc (Game::idle8710). Per instruction: ax/cx/dx, cmp -> (ca, cb), jcc -> goto, div cx 32/16; the DS variables via Game::IR/IW (members 2094/2096/2098/2190/18a3/189d/189f/18a1/1899/189b/513d/21ef/21f1; 2070/2072/2060/2062/209a/558d/b805/26e8 from the game state). call 8318 = nothing (main draws), f78e = F with entLayer=1 (55a1: after d546), d25e = sine table.
+- The variant ([18a3]) is deterministic: d25e(position + [189d]) mod 9 (type 3: 10); for type 4 [1899] / [189b] (560a: active entity nearby, left / right; the 2nd branch uses +0x4e in the original) override it; [189f] (600 after digging) and [18a1] (600 after swimming) - both decrease every frame (83aa/83b5).
+- Type 2 next to a wall (8ce2): if (x-8|x-9|x-10, y) is solid: 1 px toward the wall, 6 frames 0x4124, then 0x4603 ([2098] jumps from 0x65 to 0xc9, and stays there while the wall is solid); if the wall moves: 0x4606..0x4612 pushing, then back. To the right 0x5dc0 / 0x5dc3.. likewise.
+- pushPose (3b51..3bcc): [2094] == 1 and [2098] >= 0xc8 -> [2190]; the 3b16 push in pose 0x4603 / 0x4609 (x-1) and 0x5dc3 / 0x5dc9 (x+1) pushes even without a button, and does not move the player.
+- Main: S_SLEEP = [2094] == 1 (9c81: [2098] = [2096] = 0), g.idle8710() every frame, exit if [2094] != 1; drawing v = [2190] + 3*[2096] (>= 0x4ec0: the second band, y = 472 + ...). The old idle_anim.hpp (rand) removed from the build.
+- Verification: variant 7 of type 1 (0a27/0a2a/0a2d) and the wall sequence of type 2 (6 x 0x4124, then 0x4603) match the probe25 emulator measurement; demos unchanged. Test: FURY_IDLE=<type> FURY_IDLEDBG=1 [FURY_WALK=+-N] fury.exe <folder> 1 900 x.ppm. Pushing next to a pushable block not yet tried live.
+
+## 90. LAUNCHER, DISPLAY SETTINGS, FILTERS, CONTROLLER (requested by the user) ✔ - src\video.hpp
+- Settings (fury_settings.ini next to the exe, key=value): mode (0 window, 1 borderless fullscreen, 2 fullscreen at the given resolution), width/height, aspect (0 4:3 as on the original monitor, 1 8:5 square pixels, 2 integer scale, 3 fill), filter (0 nearest, 1 bilinear, 2 sharp bilinear, 3 scanlines, 4 CRT = bilinear + scanlines), scanlines (0..100), vsync, launcher, pad_jump, pad_fire, pad_deadzone.
+- Video: window + SDL renderer + 320x200 streaming texture; present() computes the target (aspect), filters: bilinear = SDL linear texture scaling; sharp = integer-scale (ceil, max 8) nearest upscale to a target texture, linear from there; scanlines = a 1 x 800 pixel alpha overlay texture (4 samples per row, the bottom of the row darker) stretched linearly. Resolutions: predefined 4:3 ones + the SDL display modes (>= 640x480).
+- Hotkeys (in the launcher, the menu and the game): F11 / Alt+Enter toggle fullscreen, F10 cycle filter (saved).
+- Controller (SDL_GameController, hot-plug): D-pad or left stick (dead zone 40%) = directions; jump = UP or the configured button (default A), fire = the configured button (default X) or right trigger; Start = Esc (menu); in menus A / fire / Start = ENTER, B = Backspace, Y = L (level select); any button = "any key" (intro, demo).
+- Launcher (Front::launcher, with the game's font): before starting, if there is no level number argument (run.bat without parameters), not in test mode and launcher=1. Rows: start game, display, size, aspect, filter, scanlines, vsync, pad (name), jump, fire, launcher at start, quit. UP/DOWN selects, LEFT/RIGHT adjusts (applied immediately, live preview), FIRE = start / step. Esc = quit. Settings are saved when the launcher closes and on F10/F11.
+- Test: FURY_FRONT=1 FURY_LAUNCHER=1 FURY_KEYS="120:d,128:r" fury.exe <folder> 1 200 image.ppm (launcher image); FURY_VIDEOSHOT=<ppm> saves the final, filtered output (even without a window). The default aspect ratio is now 4:3 (previously it filled the window at 8:5).
+
+## 91. WIDE ASPECT RATIO (16:9 / 21:9) WITHOUT STRETCHING ✔
+- Settings::aspect 4 = 16:9, 5 = 21:9; the playfield draw width is 240 * aspect ratio (with 4:3 pixel aspect): 426 / 560 (Settings::canvasW, main MAXW = 560). Menus and intermissions stay 320x200 (4:3, black at the sides).
+- The game logic sees the 320-wide camera: camxL (g.camX2: projectile boundary, sparkStep: sparks move only in view) - the demos are unchanged. The draw camera = camxL - (w-320)/2, clamped to the level edges; if the level is narrower than the draw width: centered ((lw - w) / 2, may be negative; the tile loop starts from 0).
+- HUD: centered with an hx = (w - 320) / 2 offset. Exit effect (e539): runs on the middle 320 columns, black at the sides.
+- Video::present(px, w): the streaming texture width follows w; the target rectangle ratio is 4/3 * w / 320 (1.6 for 8:5 = square pixels); sharp bilinear: k = ceil(target / w).
+- Test: fury_settings.ini aspect=4/5 + FURY_VIDEOSHOT; the PPM image width is the draw width.
+- FIX (reported by the user: on a wide screen the disappearing rocks are only visible up close): the original does not draw active entities outside the 320-wide view ([34] = 0, d6d7/d7ef, markDrawn). On a wide screen main draws them in the side bands with their own current frame (frameRect); [34], the entity layer (collision) and the game logic are unchanged. Demos unchanged.
+
+## 92. CURVED CRT FILTER (filter = 5, requested by the user) ✔
+- Video::drawMesh: 32x24 grid (SDL_RenderGeometry, SDL 2.0.18+), vertices with barrel distortion: pos = c * (1 - K * c_other^2), K = 0.065 (the middle of the edges on the rectangle, the corners 6.5% inward); the texture is the sharp (integer-scale) upscale, stretched linearly. The scanlines on the same grid, the vignette (64x48 alpha texture, 0.7 * r^1.6) on the rectangle. Adjustable: scanlines (0..100); F10 / launcher "crt curved".
+- Test: fury_settings.ini filter=5 + FURY_VIDEOSHOT.
+- The amount of curvature is a separate setting (Settings::curve 0..100, default 40; K = 0.16 * curve / 100; fury_settings.ini "curve"): a new "curve" row in the launcher (active only with crt curved, steps of 10); row spacing 13 px (from 20) so that 13 rows fit.
+
+## 93. GAME FOLDER LOOKUP (asked by the user: is it enough to put the folders next to the exe) ✔
+- Order: 1. the 1st command-line argument (if not empty), 2. the "gamedir=" line of fury_settings.ini (if it contains DAT\DATA01.BIN), 3. the exe's folder (if DAT\DATA01.BIN is next to it), 4. the old installation (D:/ai/visszaforditasok/Fury of the Furries). run.bat now starts with an empty argument (fury.exe "" %1), so the automatic lookup decides.
+- Needed next to the exe: the DAT, DEC, KMD, PIC, SND, SPR folders (from the original installation). The save (GAMEDAT.BIN) and the settings (fury_settings.ini) go next to the exe. FURY_PRINTDIR=1 prints the folder found (stderr).
+- Tested: data next to the exe (junctions), ini gamedir, fallback, argument.
+
+## 94. THE ORIGINAL INTRO (INTRO.EXE + INTRO.DAT) - ANALYSIS IN PROGRESS (requested by the user: faithful native port, at startup, before the menu)
+- GO.BAT: intro -> lang -> fury.exe. INTRO.EXE (51 819 bytes, Borland C++ 1991, MZ, 0 relocations) is a standalone program; LANG.EXE is the language selector (the port is always English: DAT\MESSAGES.ENG).
+- INTRO.DAT (1 351 205 bytes) container: per entry "2 bytes (size/flag?) + name\0 + data". Names: INTRO.KMD (the music, compressed after the name: flag-byte LZ - the "strings", "hard synth" texts are visible partially compressed), KALISTO.PAM / KALISTO.IMM (image), KAL.SND, KALA.SND, ATMO.SND, VAISSEAU.SND, PRECRASH.SND, CRASH.SND, GROGN(2).SND, PAFORT.SND, PAMOYEN.SND, BIP.SND, TINY..TINY6.SND, GRAT(2).SND, TINYBYE.SND, BAD(2,3).SND, BAYON.SND, MOVIELI.LMO / MOVIELI.LMH, MOVIELO.LMO ... The SNDs are raw AIFFs (FORM...AIFFCOMM ~22 bytes after the name); the KMD / images / movies are compressed.
+- INTRO.EXE requests a VESA SVGA mode (INT 10h AX=4F00), handles the mouse (INT 33h), looks for an Adlib ("Adlib Card or FM shi?p not found!"). emu\run.py now runs it with the FURY_EXE=INTRO.EXE environment variable; emu\probe41.py (E2 class: INT 21h 2a/2c/44, Adlib detection 0x388) - by 8 M instructions it had not opened INTRO.DAT yet (handling of the VESA response / the 4F00 call is missing).
+- Next steps: (1) decode the container and the LZ compression (the tool extracts INTRO.DAT into raw files); (2) the image (PAM/IMM) and movie (LMO/LMH) format; (3) the emulator with VESA support, reference frames + OPL / sound timing; (4) native player in the Frontend; (5) launcher switch.
+- STEP 1 DONE (tools\introdat.py, tools\intro_lz.py, extracted: intro_extract\): INTRO.DAT record = name (12-byte field, the 13th NUL may overwrite the 'v' flag) + flag (0x76 'v' or 0) + u32 decompressed size + u32 compressed size + 1 mode byte (0 = LZSS, 1 = raw) + data; the next record follows directly after the data. 52 records, exactly to the end of the file. LZSS (Okumura): flag byte LSB-first (1 = raw byte, 0 = 2-byte reference), ring buffer 4096, initial write position 4078, pos = b0 | ((b1 & 0xf0) << 4), length = (b1 & 0x0f) + 3; the initial buffer content does not matter. Every compressed entry decompresses to exactly the given size (INTRO.KMD 9962: KMD header 08 05 7f 00 01 02 03 04 ...).
+- Formats: .PAM = 768-byte VGA palette (6-bit); KALISTO.IMM = "LIBN" + u16 width + u16 height + 1 byte (0x20) + w*h raw pixels (the Kalisto logo 320x200, verified); .LMH = movie header: u16 frame count, u16 width (320), u16 height (200 or 48), u16 0, then per frame a u32 offset into the .LMO; .LMO = the frames (flag-byte RLE / delta - the frame decoder still needs decoding). Movies: MINTRO1..7 (.LMO raw, .LMH, .PAM) + MOVIELI / MOVIELO (compressed .LMO). Sounds: KAL, KALA, ATMO, VAISSEAU, PRECRASH, CRASH, GROGN(2), PAFORT, PAMOYEN, BIP, TINY..TINY6, GRAT(2), TINYBYE, BAD..BAD3, BAYON (raw AIFF).
+- Remaining: the .LMO frame decoder; the INTRO.EXE main program (order and timing of movies / sounds / music); VESA / mouse / Adlib handling in the emulator (after opening "LIBSYS.ERR" INTRO.EXE starts a long computation, it has not got as far as opening INTRO.DAT: probably the PSP environment / the program name or memory allocation is missing).
+- STEP 2 PARTIAL (tools\intro_lmo.py): frame = u8 type + u16 size + data. 0x10 = LZSS full image (the LZSS above, consumes exactly the given length), 0x00 = raw (MOVIELI / MOVIELO image 0), 0x02 = the previous image unchanged (1 byte), 0x01 = delta image: op bytes: 10nnnnnn = skip n pixels (consecutive skips add up; 0xbf = 63), 00nnnnnn = n raw pixels follow, 01nnnnnn v = n pixels of color v (n = 0: taken as 64). The sparse delta follows the rows with a stride of 320 (verified on the MINTRO7 diamond image: inter-row skip = 5*63 + 1 = 316 etc.). Fully consistent (the image ends exactly at the end of the bytes, only a skip at the end): MINTRO1, MINTRO2, MINTRO7, MOVIELO; for several other frames (MINTRO3/5/6, MOVIELI) the output overruns - there is another unknown op / condition. Running it in the emulator (INTRO.EXE) gives the exact semantics.
+- STEP 2 DONE (INSTEAD of the previous "fill" assumption): INTRO.EXE is compressed with LZEXE 0.91 (header 0x1c: "LZ91"); tools\unlzexe91.py unpacks it (emu\intro_unpacked.bin, 116 352 bytes: code + data; DS = 0x156b0 in the unpacked image = 87728; from the start of the program: Borland C++ startup code, "mov dx,156b"). In the unpacking the flag word is reloaded IMMEDIATELY after taking out the 16th bit (per the stub), the "01" reference: distance = ((ah >> 3) | 0xe0) << 8 | al, length = (ah & 7) + 2 (if 0, the next byte: 0 = end, 1 = continue, otherwise +1).
+- The delta-image decoder from the original routine (unpacked image 0x153a0..0x15489; intro_unpacked.asm; tools\intro_lmo.py apply_delta): op b0, n = b0 & 0x3f, b1 = the next byte; if the previous op was "01" (flag): skip n (the flag is cleared); otherwise b0 & 0x80: skip n; b0 & 0x40: ONE pixel = n + (b1 & 0xc0) (b1 is not consumed), flag = 1 (the next byte = skip); otherwise n raw pixels. The loop runs until the pixel counter >= width*height. EVERY frame of ALL 9 movies is consumed flawlessly (byte-exact, pos == total at the end), the MINTRO6 scene (three furballs) verified.
+- LIBSYS: INTRO.EXE is built on Kalisto's LIBSYS library (LS_NbrAnims / Scenes / Blk / Sound / Mod / Music, FL_ANIM, FL_SCENE ...); "LIBSYS.ERR" is the error log. The table of sound names and the order of the movies are in the data segment (DS:0x1405 "MINTRO1.." names, 89133). Emulator: INTRO.EXE gets stuck at the LIBSYS memory allocation (No enough memory...), even a 120 M instruction run did not open INTRO.DAT - the main program logic has to be extracted by statically reading the unpacked image.
+- STEP 3 DONE - THE ORIGINAL INTRO PLAYER (src\intro.hpp: IntroDat / introUnpack / IntroMovie; Front::originalIntro in frontend.hpp; audio: addSample / playSample / musicMem / musicGain; kmd: loadMem; Settings::intro + launcher "intro" row; main: before starting, if there is no level number argument and intro=1; test: FURY_FRONT=1 FURY_ORIGINTRO=1 fury.exe <folder> 1 <vsync> image.ppm, virtual time = vsync*1000/70):
+  - The script from the main function of the unpacked INTRO.EXE at 0x3528..0x40bc (emu\intro_unpacked.asm): c9a:731(n) = n frames/s (period 1000/n ms), c9a:752 = wait until the next frame (ref = now), 72c:11eb = linear palette crossfade over ms (null = to black), c9a:685 = key (0x11b Esc = abort), 3388(frame, scene) = sound event table (DS:0x94 sound names, DS:0x2c4 (frame, sound) pairs per scene), 40b:3d3 = play sound, 476:109 = music (INTRO.KMD).
+  - Sequence: (1) Kalisto: KALISTO.IMM (320x200, +9 header) + .PAM, fade-in 500 ms, sound KAL, MOVIELO (36 frames, 20 frames/s) then MOVIELI (21 frames, 15 frames/s, color 0 transparent, KALA at frame 4) at screen row y = 160 (the 48-row strip; in the original mode-X page flipping y = 160 / 460), 2 s wait + up to 2 s for a key, fade-out 1000 ms; (2) MINTRO1 (image 0, fade-in 500 ms, frames 1..n-1 THREE TIMES, 20 frames/s), then MINTRO2 (1..99, sound events from scene 0: 1 -> VAISSEAU, 79 -> ATMO), fade-out 500 ms; (3) MINTRO3 (20 frames/s, scene 1), MINTRO4 / 5 / 6 (15 frames/s, scene 2 / 3 / 4), MINTRO7 (3 frames/s, scene 5), at the end up to 3 s for a key; closing: 2000 ms fade-out (music volume along with it), the movie decodes into the screen buffer (delta images build on the previous state). Esc / Start: aborts (300 ms fade).
+  - INTRO.DAT must be in the game folder next to the exe (A.dir/INTRO.DAT); if missing, the intro is skipped. "intro on/off" in the launcher. Verified: the Kalisto logo (letters, sparkle), the planet, the desert, the wreck, the furball scenes appear; the full intro is ~55 s.
+- FIXES (reported by the user: black arc around the planet; the sound is not right):
+  - Initial content of the LZSS ring: the original decoder (f50:797) fills the first 0xfee bytes of the ring with SPACES (0x20) (rep stosw 0x2020); because of the previous 0, 256 pixels in image 0 of MINTRO1 became black (the arc at the planet's rim: the references pointed into the not-yet-written ring). intro.hpp / intro_lz.py: init 0x20. (It did not matter for the DAT entries.)
+  - .SND entry: u32 size (BE) + u16 sample rate (BE: 11000 / 8363 / 5563 / 4283 Hz) + u16 (0xffff) + sample; the KAL.SND sample is an AIFF ("FORM"), all the others are RAW signed 8-bit PCM (the previous AIFF reader discarded them, only KAL played). Audio::addRaw. The music tempo is the same (PIT divisor [63c] = 0x5d39 ≈ 50 Hz, as in the game).
+  - FURY_DEBUG=1 prints the loaded intro sounds (name, sample count, frequency).
+
+## 95. ANDROID PORT (requested by the user, 2026-11-28) ✔ (compiles, not yet tried on a device)
+- Finished APK: `D:\ai\compiled\Fury of the Furries\FuryOfTheFurries.apk` (arm64-v8a, armeabi-v7a, x86_64; signed with a debug key, directly installable; ~8.4 MB, including the game files).
+- Build (without Gradle, offline, using the Tristan port's method; NDK r27c, SDL2 2.30.11 source: `D:\ai\workdir\tristan\SDL2`):
+  `sh native/android/build_native.sh` (libSDL2.so + libmain.so -> android/app/jniLibs), then `sh native/android/build_apk_manual.sh` (javac, d8, aapt2, zipalign, apksigner).
+- Package: `org.furyport.fury`, `FuryActivity` (SDLActivity), landscape orientation (sensorLandscape), fullscreen.
+- Game files: in the APK's `assets/fury` folder (DAT DEC KMD PIC SND SPR + INTRO.DAT, list: `files.txt`, last line is a timestamp). On first start (and with every new APK) they are copied to internal storage (`<internal>/game`, marker: `.files`). If `Android/data/org.furyport.fury/files/DAT/DATA01.BIN` exists, that folder is used.
+- Settings (`fury_settings.ini`) and save (`GAMEDAT.BIN`): `userDir()` = internal storage on Android, the exe folder on desktop.
+- Touch buttons (`video.hpp` Touch, merged into Pad, so they work in the menus, the launcher and the game): bottom left an 8-way cross (up = also jump), on the right stacked fire (red) and jump (blue, also selects in menus), top left menu (= Esc). Touching during the demo / "press a button" screens = button. The Android back button = Esc (SDL_HINT_ANDROID_TRAP_BACK_BUTTON).
+- On desktop the touch buttons appear at the first touch (on a touchscreen machine); test: `FURY_TOUCH=1` + `FURY_VIDEOSHOT`.
+- Open: not tried on a device (no connected phone / emulator system image); the launcher "display" and "size" rows have no effect on Android.
+
+## 96. ROPE ABOVE 1024 PIXELS (reported by the user: level 2, green furball, gets stuck at x=1023, then the start of the level is shown) ✔
+- Cause: rope.inc wrote the player position with `s16()` (signed 16 bit). For x*32 > 32767 (x >= 1024) it became negative (e.g. -965), the camera and the collision computed for the start of the level.
+- In the original the position is an unsigned word (up to 2048 pixels). Fix: `u16()` in the p.xf / p.yf writes (rope.inc), and the 0x2070 write (idle8710) `(uint16_t)`.
+- Test: `FURY_ROPE=x,y [FURY_ROPE_END=n]` (type 3, placed there on frame 30, RIGHT+FIRE). Level 2 980,140: the swing passes 1024 (x 1037..1087), the camera follows. Demos unchanged (DATA53 up to 883, DATA36, DATA25 to the end).
+
+## 97. DARKENING ON BONUS TRANSITIONS (asked by the user: is there an effect at the bonus level exit) ✔
+- In the original the bonus exit (689c/69a2 -> [1fb9]=0xe, e8a6) is NOT the exit effect (e539, only state 6). During the 63-frame wait 10970 runs every frame: the entire palette darkens (DAC = color * [21ed] >> 6), the player stands still. The same for entering a bonus (0xa, e79a) and time expiring in a bonus (0xd, e888).
+- The native engine only had the wait so far. Now main.cpp darkens the full image (including the status bar) during pendWait with 6-bit DAC precision.
+- Test: FURY_TP=968,200 FURY_TP2=80,8 fury.exe <folder> 62 <frames> (62 -> 163 bonus, f79 entry, f208 exit, f271 back to 62).
+
+## 98. VERSION NUMBER (requested by the user) ✔
+- The only place: `native/src/version.hpp` (`FURY_VERSION "1.0.0"`, `FURY_VERSION_CODE`). It appears in the launcher title ("fury of the furries v1.0.0"), in the window title (during play too: "Fury v1.0.0 - palya ...") and in the Android APK versionName / versionCode (build_apk_manual.sh reads it from here). For a new release change it here, then build.bat + the android build_native.sh / build_apk_manual.sh.

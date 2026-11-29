@@ -1,29 +1,32 @@
-# Fury of the Furries - natív (C++/SDL2) újraimplementáció
+# Fury of the Furries - native C++/SDL2 port
 
-Az 1993-as DOS-játék hű natív portja (Windows és Android). **A játékadatot nem tartalmazza**: az eredeti játék fájljait (DAT, DEC, KMD, PIC, SND, SPR mappák, INTRO.DAT) külön kell megszerezni, és az exe mellé (vagy a `fury_settings.ini` `gamedir=` sorában megadott mappába) kell tenni.
+A faithful native port of the 1993 DOS game *Fury of the Furries* for Windows and Android. It does not emulate x86, DOS or the Sound Blaster: the game logic was reverse engineered from the original executable and re-implemented, and it reads the original game files.
 
-- Windows: `nativeuild.bat` (MinGW-w64 + SDL2), indítás: `fury.exe [játékmappa] [pályaszám]`.
-- Android: `native/android/build_native.sh`, majd `build_apk_manual.sh` (NDK r27, SDL2 2.30 forrás).
-- Verzió: `native/src/version.hpp`. Részletes napló: `NOTES.md`. Nuked-OPL3: `third_party/nuked-opl3` (LGPL 2.1).
+**Game data is not included.** You need the original game's files (the `DAT`, `DEC`, `KMD`, `PIC`, `SND` and `SPR` folders and `INTRO.DAT`). Put them next to the executable, or set `gamedir=<folder>` in `fury_settings.ini`, or pass the folder as the first command-line argument.
 
----
+## Building
 
-# Fury of the Furries - visszafejtés és natív újraimplementáció
+- **Windows:** `native\build.bat` (MinGW-w64 g++ with SDL2). Run with `fury.exe [game folder] [level number]`.
+- **Android:** `native/android/build_native.sh` (NDK r27, SDL2 2.30 source) and then `native/android/build_apk_manual.sh` (builds and signs an APK without Gradle; the game files are packed into the APK).
+- **Version number:** `native/src/version.hpp`.
 
-Minden jegyzet, eszköz és kód itt van: `D:\ai\workdir\Fury of the Furries\`. Az eredeti játék: `D:\ai\visszaforditasok\Fury of the Furries\` (csak olvasásra használjuk).
+## Features
 
-| Mappa | Tartalom |
+- Original levels, physics, entities, ropes, water, bonus levels, enemies and all four furry types, checked against a DOS emulator oracle (two of the three built-in demos match the original frame by frame, the third up to frame 883).
+- The original menus, world map, cutscenes, demos and the original intro (`INTRO.DAT`), AdLib music (KMD player with Nuked-OPL3) and sound effects.
+- Launcher: window / fullscreen, resolution, aspect ratio (4:3, 8:5, integer scale, fill, 16:9 and 21:9 widescreen without stretching), filters (nearest, bilinear, sharp, scanlines, CRT, curved CRT with adjustable curvature), controller support.
+- Android: touch controls (8-way pad, fire, jump, menu).
+
+Keys: arrows / WASD, Space or Up = jump, F / Ctrl / Enter = fire, Down = change furry, Esc = menu, M = sound, F10 = next filter, F11 or Alt+Enter = fullscreen.
+
+## Repository layout
+
+| Path | Content |
 |---|---|
-| `NOTES.md` | A visszafejtés teljes naplója (fájlformátumok, fizika, ütközés, zónák, ellenségek, sprite-ok, hang) - 32 fejezet |
-| `native\` | **Natív C++/SDL2 motor** - `build.bat` fordít, `run.bat [pálya]` indít |
-| `port\` | Böngészős prototípus (`start.bat`), a szabályok gyors kipróbálásához |
-| `tools\` | Python eszközök (konverterek, exportálók, Ghidra), `venv\` (unicorn/capstone) |
-| `emu\` | Unicorn-alapú 16 bites DOS-emulátor a `FURY.EXE` dinamikus elemzéséhez (`probe*.py`) |
-| `decomp\` | Ghidra-exportok (`fury_decomp.c`, `fury_asm.txt`) |
-| `extracted\` | Kinyert képek, hangok, pályák (PNG/WAV/RAW) |
+| `native/src` | The game (C++17, header-based): `main.cpp`, `game.hpp`, `entities.hpp`, `rope.inc`, `frontend.hpp`, `intro.hpp`, `video.hpp`, `audio.hpp`, `kmd.hpp`, `data.hpp` |
+| `native/android` | Android project (CMake, manifest, activity, build scripts) |
+| `native/tools` | Helper scripts (demo oracle comparison, INTRO.DAT tools, code generation) |
+| `third_party/nuked-opl3` | Nuked-OPL3 (LGPL 2.1) |
+| `NOTES.md` | The reverse-engineering log: file formats, physics, collision, entities, sprites, sound, intro |
 
-## Natív motor állapota
-Kész: pályák rajzolása, képpontos ütközés, játékos-fizika (gravitáció, ugrás, pattanás, lejtő), gyűjthetők, veszély-/teleport-/szél-zónák, ellenőrzőpontok, kijárat, ellenségek útpont-mozgása és sprite-jai, játékos-lövés, hangeffektek (alapból némán, M), HUD.
-Hiányzik: zene (KMD+OPL2), tolható ládák / kapcsolók / ketrecek / kulcsok (entitás-szkriptek), menü és pályaválasztó, animált csempék, pontos képkockaszám, a játékos állapotfüggő képkockái.
-
-Billentyűk: nyilak/WASD, szóköz = ugrás, F = lövés, F1 = szilárd terület, PgUp/PgDn = pályaváltás, R = újraindítás, M = hang, Esc = kilépés.
+Code comments reference addresses of the original executable in the form `segment:offset`.
