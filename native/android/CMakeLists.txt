@@ -1,4 +1,4 @@
-# Android: libSDL2.so (SDL2 forrásból, SDL2_SRC) + libmain.so (a port) - build_native.sh hívja
+# Android: libSDL2.so (built from SDL2 source, SDL2_SRC) + libmain.so (the port) - called by build_native.sh
 cmake_minimum_required(VERSION 3.20)
 project(fury C CXX)
 set(CMAKE_CXX_STANDARD 17)

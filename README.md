@@ -4,10 +4,17 @@ A faithful native port of the 1993 DOS game *Fury of the Furries* for Windows an
 
 **Game data is not included.** You need the original game's files (the `DAT`, `DEC`, `KMD`, `PIC`, `SND` and `SPR` folders and `INTRO.DAT`). Put them next to the executable, or set `gamedir=<folder>` in `fury_settings.ini`, or pass the folder as the first command-line argument.
 
+## Download
+
+Ready-made builds are on the [Releases](https://github.com/ewing002/fury-of-the-furries-native/releases) page (without game data):
+
+- **Windows:** unzip, copy the original game folders next to `fury.exe`, start `fury.exe`.
+- **Android:** install the APK (debug-signed, allow installing from unknown sources). Copy the original game folders to the phone (for example to `Download/Fury`); on first start the app shows a **Select game folder** button, opens the system folder picker and copies the files into its own storage. No storage permission is needed.
+
 ## Building
 
 - **Windows:** `native\build.bat` (MinGW-w64 g++ with SDL2). Run with `fury.exe [game folder] [level number]`.
-- **Android:** `native/android/build_native.sh` (NDK r27, SDL2 2.30 source) and then `native/android/build_apk_manual.sh` (builds and signs an APK without Gradle; the game files are packed into the APK).
+- **Android:** `native/android/build_native.sh` (NDK r27, SDL2 2.30 source) and then `native/android/build_apk_manual.sh` (builds and signs an APK without Gradle). By default the game files from `GAME=<folder>` are packed into the APK for private use; `NODATA=1` builds the distributable APK without them.
 - **Version number:** `native/src/version.hpp`.
 
 ## Features

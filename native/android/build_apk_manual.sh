@@ -1,8 +1,9 @@
 #!/bin/sh
-# APK Gradle nélkül (offline), az SDK build-tools eszközeivel:
-#   javac (SDL2 Java + FuryActivity) -> d8 -> aapt2 (manifest, res) -> + dex, .so, játékfájlok (assets/fury)
-#   -> zipalign -> apksigner (debug kulcs).  Eredmény: D:\ai\compiled\Fury of the Furries\FuryOfTheFurries.apk
-# Előtte: build_native.sh.   GAME=<az eredeti játék mappája>
+# Builds the APK without Gradle (offline), with the Android SDK build-tools:
+#   javac (SDL2 Java + SetupActivity/FuryActivity) -> d8 -> aapt2 (manifest, res) -> + dex, .so, [game files in assets/fury]
+#   -> zipalign -> apksigner (debug key).  Run build_native.sh first.
+#   NODATA=1: no game files in the APK (public build; the app asks for the game folder on first start)
+#   GAME=<folder with the original game files> (only without NODATA)
 set -e
 cd "$(dirname "$0")"
 SDK=${SDK:-/c/Android}
@@ -12,33 +13,38 @@ SDL2_SRC=${SDL2_SRC:-/d/ai/workdir/tristan/SDL2}
 GAME=${GAME:-"/d/ai/visszaforditasok/Fury of the Furries"}
 JDK=${JDK:-"/c/Program Files/Eclipse Adoptium/jdk-17.0.17.10-hotspot"}
 KS=${KS:-$HOME/.android/debug.keystore}
-OUT="/d/ai/compiled/Fury of the Furries"
-VER=$(grep 'FURY_VERSION ' ../src/version.hpp | cut -d'"' -f2)       # src/version.hpp: az egyetlen hely a verziószámhoz
+OUT=${OUT:-"/d/ai/compiled/Fury of the Furries"}
+VER=$(grep 'FURY_VERSION ' ../src/version.hpp | cut -d'"' -f2)       # src/version.hpp is the single place for the version
 VC=$(grep FURY_VERSION_CODE ../src/version.hpp | awk '{print $3}')
+if [ -n "$NODATA" ]; then NAME=FuryOfTheFurries-$VER-nodata.apk; else NAME=FuryOfTheFurries.apk; fi
 O=build/manual
 rm -rf $O; mkdir -p $O/classes $O/apk/assets/fury $O/apk/lib
 
 # Java
 find "$SDL2_SRC/android-project/app/src/main/java" app/src/main/java -name '*.java' | while read f; do cygpath -m "$f"; done > $O/sources.txt
 "$JDK/bin/javac" -nowarn -source 8 -target 8 -bootclasspath "$JAR" -classpath "$JAR;$(cygpath -m $BT/core-lambda-stubs.jar)" -d $O/classes @$O/sources.txt 2>&1 | grep -v "^warning\|^Note:\|warnings\?$" || true
-[ -f $O/classes/org/libsdl/app/SDLActivity.class ] && [ -f $O/classes/org/furyport/fury/FuryActivity.class ] || { echo "javac hiba"; exit 1; }
+[ -f $O/classes/org/libsdl/app/SDLActivity.class ] && [ -f $O/classes/org/furyport/fury/FuryActivity.class ] && [ -f $O/classes/org/furyport/fury/SetupActivity.class ] || { echo "javac failed"; exit 1; }
 "$JDK/bin/jar" cf $O/classes.jar -C $O/classes .
 JAVA_HOME="$JDK" cmd //c "$(cygpath -w $BT/d8.bat)" --release --min-api 21 --lib "$(cygpath -w $JAR)" --output "$(cygpath -w $O/apk)" "$(cygpath -w $O/classes.jar)"
 
-# erőforrások + manifest
+# resources + manifest
 sed 's#<manifest #<manifest package="org.furyport.fury" #' app/src/main/AndroidManifest.xml > $O/AndroidManifest.xml
 "$BT/aapt2.exe" compile --dir app/src/main/res -o $O/res.zip
 "$BT/aapt2.exe" link -o $O/base.apk -I "$JAR" --manifest $O/AndroidManifest.xml \
   --min-sdk-version 21 --target-sdk-version 35 --version-code $VC --version-name $VER $O/res.zip
 
-# játékfájlok (assets/fury + files.txt lista: a program első induláskor a belső tárba másolja)
-: > $O/apk/assets/fury/files.txt
-for d in DAT DEC KMD PIC SND SPR; do
-  mkdir -p $O/apk/assets/fury/$d
-  for f in "$GAME/$d"/*; do [ -f "$f" ] || continue; n=$(basename "$f"); cp "$f" $O/apk/assets/fury/$d/; echo "$d/$n" >> $O/apk/assets/fury/files.txt; done
-done
-cp "$GAME/INTRO.DAT" $O/apk/assets/fury/; echo "INTRO.DAT" >> $O/apk/assets/fury/files.txt
-echo "# $(date +%Y%m%d%H%M%S)" >> $O/apk/assets/fury/files.txt
+# game files (assets/fury + files.txt list; the program copies them to internal storage on first start)
+if [ -z "$NODATA" ]; then
+  : > $O/apk/assets/fury/files.txt
+  for d in DAT DEC KMD PIC SND SPR; do
+    mkdir -p $O/apk/assets/fury/$d
+    for f in "$GAME/$d"/*; do [ -f "$f" ] || continue; n=$(basename "$f"); cp "$f" $O/apk/assets/fury/$d/; echo "$d/$n" >> $O/apk/assets/fury/files.txt; done
+  done
+  cp "$GAME/INTRO.DAT" $O/apk/assets/fury/; echo "INTRO.DAT" >> $O/apk/assets/fury/files.txt
+  echo "# $(date +%Y%m%d%H%M%S)" >> $O/apk/assets/fury/files.txt
+else
+  rm -rf $O/apk/assets
+fi
 cp -r app/jniLibs/* $O/apk/lib/
 cp $O/base.apk $O/unaligned.apk
 py -I -c "
@@ -58,8 +64,8 @@ if [ ! -f "$KS" ]; then
     -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000 > /dev/null 2>&1
 fi
 JAVA_HOME="$JDK" cmd //c "$(cygpath -w $BT/apksigner.bat)" sign --ks "$(cygpath -w $KS)" --ks-pass pass:android \
-  --out "$(cygpath -w $O/FuryOfTheFurries.apk)" "$(cygpath -w $O/aligned.apk)"
-JAVA_HOME="$JDK" cmd //c "$(cygpath -w $BT/apksigner.bat)" verify "$(cygpath -w $O/FuryOfTheFurries.apk)"
+  --out "$(cygpath -w $O/$NAME)" "$(cygpath -w $O/aligned.apk)"
+JAVA_HOME="$JDK" cmd //c "$(cygpath -w $BT/apksigner.bat)" verify "$(cygpath -w $O/$NAME)"
 mkdir -p "$OUT"
-cp $O/FuryOfTheFurries.apk "$OUT/FuryOfTheFurries.apk"
-ls -la "$OUT/FuryOfTheFurries.apk"
+cp $O/$NAME "$OUT/$NAME"
+ls -la "$OUT/$NAME"

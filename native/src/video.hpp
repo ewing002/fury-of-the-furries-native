@@ -114,7 +114,7 @@ struct Settings {
     int intro = 1;           // az eredeti bevezető (INTRO.DAT) lejátszása indításkor
     int padJump = 0, padFire = 2;   // gombok a PAD_BTN listából
     int deadzone = 40;       // a bal kar holtsávja %-ban
-    std::string path;
+    std::string path, gamedir;
     static const int N_FILTER = 6, N_ASPECT = 6;
     // a játéktér rajzszélessége: 4:3-as képpontaránnyal 240 * képarány (16:9 -> 426, 21:9 -> 560); a menük maradnak 320
     int canvasW() const { return aspect == 4 ? 426 : aspect == 5 ? 560 : 320; }
@@ -123,6 +123,7 @@ struct Settings {
         char line[256];
         while (fgets(line, sizeof line, f)) {
             char k[64]; int v;
+            if (!strncmp(line, "gamedir=", 8)) { gamedir = line + 8; while (!gamedir.empty() && (gamedir.back() == '\n' || gamedir.back() == '\r')) gamedir.pop_back(); continue; }   // kept when the file is rewritten
             if (sscanf(line, "%63[^=]=%d", k, &v) != 2) continue;
             std::string s = k;
             if (s == "mode") mode = v; else if (s == "width") resW = v; else if (s == "height") resH = v; else if (s == "aspect") aspect = v;
@@ -138,6 +139,7 @@ struct Settings {
         if (path.empty()) return; FILE* f = fopen(path.c_str(), "w"); if (!f) return;
         fprintf(f, "mode=%d\nwidth=%d\nheight=%d\naspect=%d\nfilter=%d\nscanlines=%d\ncurve=%d\nvsync=%d\nlauncher=%d\nintro=%d\npad_jump=%d\npad_fire=%d\npad_deadzone=%d\n",
                 mode, resW, resH, aspect, filter, scan, curve, vsync, showLauncher, intro, padJump, padFire, deadzone);
+        if (!gamedir.empty()) fprintf(f, "gamedir=%s\n", gamedir.c_str());
         fclose(f);
     }
 };

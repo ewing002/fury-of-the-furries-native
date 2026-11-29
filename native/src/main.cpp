@@ -96,13 +96,15 @@ int main(int argc, char** argv) {
         if (argc > 1 && argv[1][0]) A.dir = argv[1];
         else if (!ini.empty() && hasData(ini)) A.dir = ini;
         else if (hasData(base)) { A.dir = base; while (A.dir.size() > 1 && (A.dir.back() == '/' || A.dir.back() == '\\')) A.dir.pop_back(); }
-        else A.dir = "D:/ai/visszaforditasok/Fury of the Furries";
+        else { A.dir = base; while (A.dir.size() > 1 && (A.dir.back() == '/' || A.dir.back() == '\\')) A.dir.pop_back(); }   // no game data found: error message below
         if (getenv("FURY_PRINTDIR")) fprintf(stderr, "gamedir: %s\n", A.dir.c_str());
     }
     int want = argc > 2 ? atoi(argv[2]) : 1;
     std::vector<int> levels;
     for (int n = 1; n < 400; n++) { Level L = loadLevel(A.dir, n); if (L.ok) levels.push_back(n); }
-    if (levels.empty()) { fprintf(stderr, "Nem talalhato jatekfajl: %s\n", A.dir.c_str()); return 1; }
+    if (levels.empty()) {   // the original game files are not distributed with the port
+        std::string m = "The original game files were not found in:\n" + A.dir + "\n\nCopy the DAT, DEC, KMD, PIC, SND and SPR folders and INTRO.DAT of the original DOS game next to fury.exe, or set gamedir=<folder> in fury_settings.ini.";
+        fprintf(stderr, "%s\n", m.c_str()); if (argc <= 4) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Fury of the Furries", m.c_str(), nullptr); return 1; }
     int li = 0; for (size_t i = 0; i < levels.size(); i++) if (levels[i] == want) li = (int)i;
 
     if (argc > 4) { SDL_setenv("SDL_VIDEODRIVER", "dummy", 1); SDL_setenv("SDL_AUDIODRIVER", "dummy", 1); }   // képernyőkép/teszt mód: ablak és hang nélkül

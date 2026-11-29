@@ -1,6 +1,6 @@
 #!/bin/sh
-# libSDL2.so + libmain.so (a port) Androidra, 3 ABI -> android/app/jniLibs/<abi>
-#   NDK=<ndk mappa>  SDL2_SRC=<SDL2 forrás>  [ABIS="arm64-v8a armeabi-v7a x86_64"]
+# Builds libSDL2.so + libmain.so (the port) for Android, 3 ABIs -> app/jniLibs/<abi>
+#   NDK=<ndk folder>  SDL2_SRC=<SDL2 source folder>  [ABIS="arm64-v8a armeabi-v7a x86_64"]
 set -e
 cd "$(dirname "$0")"
 NDK=${NDK:-/c/Android/ndk/27.2.12479018}
@@ -17,5 +17,5 @@ for abi in $ABIS; do
   cp $b/libmain.so app/jniLibs/$abi/
   cp $(find $b -name libSDL2.so | head -1) app/jniLibs/$abi/
   $NDK/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-strip.exe --strip-unneeded app/jniLibs/$abi/*.so
-  echo "$abi kesz"
+  echo "$abi done"
 done
