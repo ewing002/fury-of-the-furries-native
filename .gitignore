@@ -1,0 +1,21 @@
+# csak a natív forrás kerül fel; a játékadat, az eredeti exe, a kinyert anyagok és a build nem
+/*
+!/.gitignore
+!/README.md
+!/NOTES.md
+!/third_party/
+!/native/
+/native/*
+!/native/src/
+!/native/tools/
+!/native/android/
+!/native/build.bat
+!/native/run.bat
+!/native/run_compiled.bat
+/native/android/build/
+/native/android/build-android/
+/native/android/app/jniLibs/
+/native/android/*.log
+*.bak*
+*.log
+*.ppm
