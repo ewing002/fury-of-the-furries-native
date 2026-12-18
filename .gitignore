@@ -9,6 +9,9 @@
 !/native/src/
 !/native/tools/
 !/native/android/
+!/native/lang/
+!/native/docs/
+!/native/art/
 !/native/build.bat
 !/native/run.bat
 !/native/run_compiled.bat

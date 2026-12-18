@@ -35,23 +35,69 @@ struct Save {
     }
 };
 
-// DAT\MESSAGES.xxx: "txxt<kulcs>" sor, utána a szöveg(ek) soronként (CR LF), üres sor vagy a következő txxt zárja a listát
-struct Messages {
-    std::string s;
-    void load(const std::string& path) { auto d = readFile(path); s.assign(d.begin(), d.end()); }
-    size_t at(const std::string& key) const { size_t p = s.find(key); return p == std::string::npos ? p : p + key.size() + 2; }   // 2105: első előfordulás, + CR LF
-    std::string lineAt(size_t p) const { if (p == std::string::npos || p >= s.size()) return ""; size_t e = s.find('\r', p); return s.substr(p, e == std::string::npos ? std::string::npos : e - p); }
-    std::string line(const std::string& key) const { return lineAt(at(key)); }
-    // 1f7e/2013: a lista n. eleme; a lista végén (üres sor vagy "txxt") újra az elejéről számol tovább
-    std::string item(const std::string& key, unsigned n) const {
-        size_t st = at(key); if (st == std::string::npos) return ""; size_t p = st;
-        while (n > 0) {
-            size_t e = s.find('\r', p); if (e == std::string::npos) return ""; p = e + 2; n--;
-            if (p >= s.size() || s[p] == '\r' || !s.compare(p, 4, "txxt")) p = st;
-        }
-        return lineAt(p);
+// DAT\MESSAGES.xxx: a "txxt<key>" line, then the text(s) line by line (CR LF); an empty line or the next txxt ends the list.
+// The English file is always the base; what the game shows goes through T() (lang/game/<code>.txt, "English => translation"). For the
+// languages the original had (de, fr, es, it) a line without a translation comes from the original MESSAGES.DEU / FRA / ESP / ITA.
+inline std::string cp437ToUtf8(const std::string& in) {
+    static const uint16_t hi[128] = {0xC7,0xFC,0xE9,0xE2,0xE4,0xE0,0xE5,0xE7,0xEA,0xEB,0xE8,0xEF,0xEE,0xEC,0xC4,0xC5,0xC9,0xE6,0xC6,0xF4,0xF6,0xF2,0xFB,0xF9,0xFF,0xD6,0xDC,0xA2,0xA3,0xA5,0x20A7,0x192,
+        0xE1,0xED,0xF3,0xFA,0xF1,0xD1,0xAA,0xBA,0xBF,0x2310,0xAC,0xBD,0xBC,0xA1,0xAB,0xBB};
+    std::string o;
+    for (unsigned char c : in) {
+        uint32_t u = c < 0x80 ? c : (c - 0x80 < 48 ? hi[c - 0x80] : '?');
+        if (u < 0x80) o += (char)u; else if (u < 0x800) { o += (char)(0xC0 | (u >> 6)); o += (char)(0x80 | (u & 63)); }
+        else { o += (char)(0xE0 | (u >> 12)); o += (char)(0x80 | ((u >> 6) & 63)); o += (char)(0x80 | (u & 63)); }
     }
+    return o;
+}
+struct Messages {
+    struct Raw {
+        std::string s;
+        size_t at(const std::string& key) const { size_t p = s.find(key); return p == std::string::npos ? p : p + key.size() + 2; }   // 2105: the first occurrence, + CR LF
+        std::string lineAt(size_t p) const { if (p == std::string::npos || p >= s.size()) return ""; size_t e = s.find('\r', p); return s.substr(p, e == std::string::npos ? std::string::npos : e - p); }
+        // 1f7e/2013: the n-th item of the list; at the end of the list (empty line or "txxt") it counts on from its start
+        std::string item(const std::string& key, unsigned n) const {
+            size_t st = at(key); if (st == std::string::npos) return ""; size_t p = st;
+            while (n > 0) {
+                size_t e = s.find('\r', p); if (e == std::string::npos) return ""; p = e + 2; n--;
+                if (p >= s.size() || s[p] == '\r' || !s.compare(p, 4, "txxt")) p = st;
+            }
+            return lineAt(p);
+        }
+    } eng, orig;
+    void load(const std::string& dir, const std::string& lang) {
+        auto d = readFile(dir + "/DAT/MESSAGES.ENG"); eng.s.assign(d.begin(), d.end()); orig.s.clear();
+        const char* ext = lang == "de" ? "DEU" : lang == "fr" ? "FRA" : lang == "es" ? "ESP" : lang == "it" ? "ITA" : nullptr;
+        if (ext) { auto o = readFile(dir + "/DAT/MESSAGES." + ext); orig.s.assign(o.begin(), o.end()); }
+    }
+    // the language files are trimmed: the spaces around a line (menu alignment) are looked up without them and put back
+    std::string tr(const std::string& en, const std::string& fallback) const {
+        size_t a = en.find_first_not_of(' '), b = en.find_last_not_of(' ');
+        if (a == std::string::npos) return en;
+        std::string core = en.substr(a, b - a + 1); const char* t = T(core.c_str());
+        if (!strcmp(t, core.c_str()) && !fallback.empty()) return cp437ToUtf8(fallback);
+        return en.substr(0, a) + t + en.substr(b + 1);
+    }
+    std::string line(const std::string& key) const { return tr(eng.lineAt(eng.at(key)), orig.s.empty() ? "" : orig.lineAt(orig.at(key))); }
+    std::string item(const std::string& key, unsigned n) const { return tr(eng.item(key, n), orig.s.empty() ? "" : orig.item(key, n)); }
 };
+
+// one letter of a UTF-8 text: the plain letter of the game's font (case kept) and the mark over it
+// (1 acute, 2 grave, 3 two dots, 4 double acute, 5 circumflex, 6 tilde, 7 ring, 8 cedilla)
+inline int fontLetter(const char*& s, int& mark) {
+    static const char base[] = "AAAAAAACEEEEIIIIDNOOOOO*OUUUUYTS";
+    static const int marks[32] = {2, 1, 5, 6, 3, 7, 0, 8, 2, 1, 5, 3, 2, 1, 5, 3, 0, 6, 2, 1, 5, 6, 3, 0, 0, 2, 1, 5, 3, 1, 0, 0};
+    unsigned c = (unsigned char)*s++; mark = 0;
+    if (c < 0x80) return (int)c;
+    int more = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : 1; c &= 0x3F >> more;
+    while (more-- && (*s & 0xC0) == 0x80) c = c << 6 | (unsigned)(*s++ & 0x3F);
+    if (c == 0x150 || c == 0x151) { mark = 4; return c == 0x150 ? 'O' : 'o'; }
+    if (c == 0x170 || c == 0x171) { mark = 4; return c == 0x170 ? 'U' : 'u'; }
+    if (c == 0xDF) return 's';
+    bool lower = c >= 0xE0 && c <= 0xFE; if (lower) c -= 0x20;
+    if (c >= 0xC0 && c < 0xE0) { mark = marks[c - 0xC0]; int b = base[c - 0xC0]; return lower && b >= 'A' && b <= 'Z' ? b + 32 : b; }
+    return '?';
+}
+inline int textLength(const std::string& t) { int n = 0, m; for (const char* p = t.c_str(); *p;) { fontLetter(p, m); n++; } return n; }
 
 struct Front {
     static const int W = 320, H = 200;
@@ -97,12 +143,13 @@ struct Front {
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_QUIT) quit = true;
             normKey(ev);
+            if (video && settingEvent(*video, ev)) continue;   // the drop-down settings menu (Android)
             if (ev.type == SDL_FINGERDOWN) anyKey = true;
-            if (pad) { pad->handle(ev); if (ev.type == SDL_CONTROLLERBUTTONDOWN) { anyKey = true; if (ev.cbutton.button == SDL_CONTROLLER_BUTTON_START || ev.cbutton.button == SDL_CONTROLLER_BUTTON_B) escPressed = true; } }   // mint a launcherben: Start / B = kilépés
+            if (pad) { pad->handle(ev); if (ev.type == SDL_CONTROLLERBUTTONDOWN) { anyKey = true; if (pad->is(P_MENU, ev.cbutton.button) || pad->is(P_BACK, ev.cbutton.button)) escPressed = true; } }   // the menu and back buttons: Esc
             if (ev.type == SDL_KEYDOWN && !ev.key.repeat && ev.key.keysym.sym == SDLK_ESCAPE) escPressed = true;
-            if (video && video->key(ev.key)) continue;
+            if (video && video->key(ev)) continue;
             if (ev.type == SDL_KEYDOWN && !ev.key.repeat) {
-                if (ev.key.keysym.sym == SDLK_m) { if (audio) audio->enabled = !audio->enabled; }
+                if (ev.key.keysym.sym == SDLK_m) { if (audio) { audio->enabled = !audio->enabled; if (cfg) cfg->set("sound", audio->enabled); osd_show(T(audio->enabled ? "Sound on" : "Sound off")); } }
                 else if (ev.key.keysym.sym == SDLK_ESCAPE && !shotPath && escQuits) quit = true;   // kényelmi kilépés a bevezetőből/menüből (az eredetiben nincs)
                 else anyKey = true;
             }
@@ -113,7 +160,9 @@ struct Front {
             kLeft = k[SDL_SCANCODE_LEFT] || k[SDL_SCANCODE_A]; kRight = k[SDL_SCANCODE_RIGHT] || k[SDL_SCANCODE_D];
             kFire = k[SDL_SCANCODE_RETURN] || k[SDL_SCANCODE_SPACE] || k[SDL_SCANCODE_LCTRL] || k[SDL_SCANCODE_F] || k[SDL_SCANCODE_KP_ENTER];
             kLevel = k[SDL_SCANCODE_L]; kBack = k[SDL_SCANCODE_BACKSPACE];
-            if (pad) { pad->poll(); kUp |= pad->up; kDown |= pad->down; kLeft |= pad->left; kRight |= pad->right; kFire |= pad->a || pad->fire || pad->start; kBack |= pad->b; kLevel |= pad->y; }
+            if (cfg) { kUp |= cfg->bound(K_JUMP, k); kDown |= cfg->bound(K_DOWN, k); kLeft |= cfg->bound(K_LEFT, k); kRight |= cfg->bound(K_RIGHT, k); kFire |= cfg->bound(K_FIRE, k); }   // the keys set in the launcher too
+            if (pad) { pad->poll(); kUp |= pad->up; kDown |= pad->down; kLeft |= pad->left; kRight |= pad->right; kFire |= pad->a || pad->fire; kBack |= pad->b; kLevel |= pad->y; }
+            if (cfg && !cfg->levelSelect) kLevel = false;   // the level select (L) is an addition: off in the original settings
         } else {
             while (scriptPos < script.size() && script[scriptPos].first <= vs) {
                 const char* keys = "udlrfLb"; const char* p = strchr(keys, script[scriptPos].second);
@@ -148,18 +197,34 @@ struct Front {
         size_t p = 0;
         while (true) {
             size_t e = t.find('|', p); std::string ln = t.substr(p, e == std::string::npos ? std::string::npos : e - p);
-            int x = (32 - (int)ln.size()) * 5;
-            for (unsigned char c : ln) { int g = glyph(c); blit((g % 32) * 10, (g / 32) * 10, x, y, 10, 10); x += 10; }
+            int x = (32 - textLength(ln)) * 5;
+            for (const char* c = ln.c_str(); *c;) {
+                int mark, ch = fontLetter(c, mark), g = glyph((unsigned char)ch);
+                blit((g % 32) * 10, (g / 32) * 10, x, y, 10, 10);
+                if (mark) accent(g, mark, x, y);
+                x += 10;
+            }
             if (e == std::string::npos) break; p = e + 1; y += 14;
         }
+    }
+    // the marks of accented letters (the game's font has none): a few pixels over the letter, in the letter's own brightest colour
+    void accent(int g, int mark, int x, int y) {
+        uint8_t col = 0; int best = -1;
+        for (int yy = 0; yy < 10; yy++) for (int xx = 0; xx < 10; xx++) { uint8_t c = bufAt((g % 32) * 10 + xx, (g / 32) * 10 + yy); if (!c) continue; int l = buf.pal[c][0] + buf.pal[c][1] + buf.pal[c][2]; if (l > best) { best = l; col = c; } }
+        if (!col) return;
+        static const signed char M[9][8][2] = {{{0}}, {{5, -2}, {6, -2}, {6, -3}, {7, -3}}, {{4, -2}, {5, -2}, {3, -3}, {4, -3}}, {{3, -2}, {4, -2}, {6, -2}, {7, -2}},
+            {{3, -2}, {4, -2}, {4, -3}, {5, -3}, {6, -2}, {7, -2}, {7, -3}, {8, -3}}, {{3, -2}, {4, -3}, {5, -3}, {6, -2}}, {{3, -2}, {4, -3}, {5, -2}, {6, -3}},
+            {{4, -3}, {5, -3}, {4, -2}, {5, -2}}, {{4, 10}, {5, 10}, {5, 11}}};
+        for (auto& d : M[mark]) { if (!d[0] && !d[1]) continue; int X = x + d[0], Y = y + d[1]; if (X >= 0 && X < W && Y >= 0 && Y < H) fb[Y * W + X] = col; }
     }
     // 1b3b / 1c21: 5x6-os betűk a LAP 97. sorából (x = (c - 0x40) * 5 + 0x2f, szóköz = 0x1b), átlátszatlanul; '|' = új sor (+6)
     void smallText(int x0, int y, const std::string& t, bool right) {
         size_t p = 0;
         while (true) {
             size_t e = t.find('|', p); std::string ln = t.substr(p, e == std::string::npos ? std::string::npos : e - p);
-            int x = right ? x0 - (int)ln.size() * 5 : x0;
-            for (unsigned char c : ln) {
+            int x = right ? x0 - textLength(ln) * 5 : x0;
+            for (const char* cp = ln.c_str(); *cp;) {
+                int mark, c = fontLetter(cp, mark); if (c >= 'a' && c <= 'z') c -= 32;   // capitals only; the marks are left out at this size
                 int g = c == ' ' ? 0x1b : c - 0x40; int sx = g * 5 + 0x2f;
                 for (int yy = 0; yy < 6; yy++) for (int xx = 0; xx < 5; xx++) { int X = x + xx, Y = y + yy, SX = sx + xx, SY = 97 + yy;
                     if (X >= 0 && X < W && Y >= 0 && Y < H && SX >= 0 && SX < W) fb[Y * W + X] = fb[SY * W + SX]; }
@@ -168,7 +233,11 @@ struct Front {
             if (e == std::string::npos) break; p = e + 1; y += 6;
         }
     }
-    void loadMessages() { msg.load(dir + "/DAT/MESSAGES.ENG"); }   // 2120: a nyelv a LANG.EXE választása ([145]); 1 = angol
+    std::string gameLanguage() const {   // fury.ini language= ; empty / "system": the language whose files are in use, else the system's
+        std::string c = cfg ? cfg->language : ""; if (!c.empty() && c != "system") return c;
+        c = lang_current(); return c != "en" ? c : std::string(lang_system());
+    }
+    void loadMessages() { msg.load(dir, gameLanguage()); }   // 2120: the original chose the language with LANG.EXE ([145])
 
     // ---- bevezető (1000:049a..04ea)
     // 12af: TINIES + ZOOM logó-animáció; 1242: KALISTO; 1457: MADEBY. Gombnyomásra ([15d]=0) a többi kimarad.
@@ -205,7 +274,7 @@ struct Front {
         for (int i = 0; i < 4; i++) bigText(0x28 + 15 * i, gameLine(SLOT[i], i));
         bigText(0x78, msg.line("txxtnouvelle")); bigText(0x8c, msg.line("txxtsons")); bigText(0x9b, msg.line("txxtmusique"));
         int& cur = save.menuCur; if (cur > 6) cur = 6;   // a 7. (rejtett) pont csak [16a] >= 10 esetén létezik: normál játékban soha
-        bigText(0xb4, "l  level select");   // natív kiegészítés (az eredetiben nincs)
+        if (!cfg || cfg->levelSelect) bigText(0xb4, T("l  level select"));   // an addition of the port (not in the original), switched off in the launcher
         marker(MY[cur]); fadeIn();
         for (int t = 0x1c20; !quit; ) {
             anyKey = false; vsync();
@@ -242,75 +311,6 @@ struct Front {
         return -2; }
     }
     // natív pályaválasztó: BALRA/JOBBRA +-1, FEL/LE +-5, TŰZ/ENTER indít, Backspace vissza. Pályaindex 0..0x50 (a világtérképes fő pályák)
-    // ---- LAUNCHER: indulás előtti beállítások (megjelenítés, szűrők, kontroller); a változtatás azonnal érvényesül. Igaz = indulhat a játék, hamis = kilépés
-    bool launcher() {
-        clearPage(); loadBuf("FONT.LBM");
-        enum { R_START, R_DISPLAY, R_SIZE, R_ASPECT, R_FILTER, R_SCAN, R_CURVE, R_VSYNC, R_PAD, R_JUMP, R_FIRE, R_LAUNCH, R_INTRO, R_QUIT, R_N };
-        int cur = 0, hold = 0; bool first = true;
-        static const char* const MODE[3] = {"window", "borderless", "fullscreen"};
-        static const char* const ASP[6] = {"4:3", "8:5", "integer", "stretch", "16:9", "21:9"};
-        static const char* const FIL[6] = {"nearest", "bilinear", "sharp", "scanlines", "crt", "crt curved"};
-        auto rowText = [&](int r) -> std::string {
-            char b[48];
-            switch (r) {
-                case R_START: return "start game";
-                case R_DISPLAY: return std::string("display  ") + MODE[cfg->mode];
-                case R_SIZE: if (cfg->mode == 1) return "size  desktop"; snprintf(b, sizeof b, "size  %dx%d", cfg->resW, cfg->resH); return b;
-                case R_ASPECT: return std::string("aspect  ") + ASP[cfg->aspect];
-                case R_FILTER: return std::string("filter  ") + FIL[cfg->filter];
-                case R_SCAN: if (cfg->filter < 3) return "scanlines  off"; snprintf(b, sizeof b, "scanlines  %d", cfg->scan); return b;
-                case R_CURVE: if (cfg->filter != 5) return "curve  off"; snprintf(b, sizeof b, "curve  %d", cfg->curve); return b;
-                case R_VSYNC: return std::string("vsync  ") + (cfg->vsync ? "on" : "off");
-                case R_PAD: return "pad  " + pad->name();
-                case R_JUMP: return std::string("jump  ") + PAD_BTN_NAME[cfg->padJump];
-                case R_FIRE: return std::string("fire  ") + PAD_BTN_NAME[cfg->padFire];
-                case R_LAUNCH: return std::string("launcher  ") + (cfg->showLauncher ? "on" : "off");
-                case R_INTRO: return std::string("intro  ") + (cfg->intro ? "on" : "off");
-                default: return "quit";
-            }
-        };
-        auto draw = [&]() {
-            clearPage(); bigText(6, std::string("fury of the furries v") + FURY_VERSION);
-            for (int r = 0; r < R_N; r++) {
-                int y = 20 + r * 13; bigText(y, rowText(r));
-                if (r == cur) { std::string t = rowText(r); int x = (32 - (int)t.size()) * 5; blit(0x58, 0x20, std::max(0, x - 18), y + 2, 0x10, 0x14); }
-            }
-        };
-        auto change = [&](int d) {   // d = -1 / +1 (balra / jobbra), 0 = TŰZ
-            switch (cur) {
-                case R_DISPLAY: cfg->mode = (cfg->mode + (d ? d : 1) + 3) % 3; video->apply(); break;
-                case R_SIZE: if (cfg->mode != 1) { video->stepRes(d ? d : (cfg->resW >= video->resList.back().first ? -100 : 1)); video->apply(); } break;
-                case R_ASPECT: cfg->aspect = (cfg->aspect + (d ? d : 1) + Settings::N_ASPECT) % Settings::N_ASPECT; break;
-                case R_FILTER: cfg->filter = (cfg->filter + (d ? d : 1) + Settings::N_FILTER) % Settings::N_FILTER; break;
-                case R_SCAN: if (d) cfg->scan = std::max(0, std::min(100, cfg->scan + d * 10)); else cfg->scan = cfg->scan >= 100 ? 0 : cfg->scan + 10; break;
-                case R_CURVE: if (d) cfg->curve = std::max(0, std::min(100, cfg->curve + d * 10)); else cfg->curve = cfg->curve >= 100 ? 0 : cfg->curve + 10; break;
-                case R_VSYNC: cfg->vsync = !cfg->vsync; video->apply(); break;
-                case R_JUMP: cfg->padJump = (cfg->padJump + (d ? d : 1) + 6) % 6; break;
-                case R_FIRE: cfg->padFire = (cfg->padFire + (d ? d : 1) + 6) % 6; break;
-                case R_LAUNCH: cfg->showLauncher = !cfg->showLauncher; break;
-                case R_INTRO: cfg->intro = !cfg->intro; break;
-            }
-        };
-        draw(); fadeIn();
-        while (!quit) {
-            vsync();
-            bool any = kLeft || kRight || kUp || kDown; int step = 0;
-            if (any) { if (hold == 0 || (hold > 14 && (hold - 14) % 5 == 0)) step = 1; hold++; } else hold = 0;
-            if (step) {
-                if (kUp || kDown) cur = (cur + (kDown ? 1 : R_N - 1)) % R_N; else change(kRight ? 1 : -1);
-                draw();
-            }
-            if (kFire && !first) {
-                while (kFire && !quit) vsync();
-                if (cur == R_START) { cfg->save(); fadeOut(); return true; }
-                if (cur == R_QUIT) { cfg->save(); fadeOut(); return false; }
-                change(0); draw();
-            }
-            if (!kFire) first = false;
-        }
-        cfg->save();
-        return false;
-    }
     // ---- AZ EREDETI BEVEZETŐ (INTRO.EXE + INTRO.DAT, NOTES.md 94. fejezet): Kalisto-logó, majd a 7 film. Igaz, ha lejátszotta (vagy megszakították); hamis, ha nincs INTRO.DAT
     double nowMs() const { return shotPath ? vs * 1000.0 / 70.0 : (double)SDL_GetTicks(); }
     bool originalIntro(const std::string& path) {
@@ -399,10 +399,10 @@ struct Front {
         clearPage(); loadBuf("FONT.LBM"); loadMessages();
         int idx = std::max(0, std::min(0x50, save.prog[save.slot < 4 ? save.slot : 0])), hold = 0; bool first = true;
         auto draw = [&]() {
-            clearPage(); bigText(0x14, "level select");
-            std::string nm = msg.item("txxt***l***", idx); if (nm.size() > 30) nm = nm.substr(0, 30);
-            bigText(0x50, nm); char b[16]; snprintf(b, sizeof b, "level %d", idx + 1); bigText(0x6e, b);
-            bigText(0xa4, "left right 1  up down 5|enter start  backspace back");
+            clearPage(); bigText(0x14, T("level select"));
+            std::string nm = msg.item("txxt***l***", idx); while (textLength(nm) > 30) { nm.pop_back(); while (!nm.empty() && ((unsigned char)nm.back() & 0xC0) == 0x80) nm.pop_back(); }
+            bigText(0x50, nm); char b[64]; snprintf(b, sizeof b, "%s %d", T("level"), idx + 1); bigText(0x6e, b);
+            bigText(0xa4, T("left right 1  up down 5|enter start  backspace back"));
         };
         draw(); fadeIn();
         while (!quit) {

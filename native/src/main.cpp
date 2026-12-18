@@ -54,8 +54,29 @@ struct Canvas {
 
 
 
+#ifdef _WIN32
+extern "C" int launcher_main(void);   // launcher.c
+#endif
+
 int main(int argc, char** argv) {
-    // játékmappa: 1. argumentum (ha nem üres) > fury_settings.ini "gamedir=" > az exe mappája (ha van benne DAT) > a régi telepítés
+#ifdef _WIN32
+    // One program: started plainly it is the launcher, whose Play starts it again with --play (a process of its own).
+    if (argc < 2 || !strcmp(argv[1], "--launcher") || strstr(argv[1], "-template") || !strcmp(argv[1], "--import-texts") || !strcmp(argv[1], "--import")) return launcher_main();
+#endif
+    // options (the rest is the old positional form used by the tests: [game folder] [level] [frames] [picture.ppm])
+    bool benchMode = false, touchEdit = false; int tuneFps = 0;
+    std::vector<char*> av{argv[0]};
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--play")) continue;
+        if (!strcmp(argv[i], "--benchmark")) { benchMode = true; continue; }
+        if (!strcmp(argv[i], "--touch-edit")) { touchEdit = true; continue; }   // the launcher: only moving the touch buttons, then back
+        if (!strcmp(argv[i], "--tune") && i + 1 < argc) { benchMode = true; tuneFps = std::max(1, atoi(argv[++i])); continue; }
+        av.push_back(argv[i]);
+    }
+    argc = (int)av.size(); argv = av.data();
+    Settings cfg; cfg.load(userDir() + "fury.ini");   // the launcher's settings
+    lang_load((userDir() + "lang").c_str(), cfg.language.c_str());
+    // the game folder: 1st argument (if not empty) > fury.ini gamedir= > the exe's folder (with DAT in it)
     Assets A;
 #ifdef __ANDROID__
     // Androidon: ha az Android/data/<csomag>/files mappában van DAT\DATA01.BIN, azt használja; különben az APK-ba csomagolt
@@ -90,12 +111,10 @@ int main(int argc, char** argv) {
     if (false)
 #endif
     {
-        std::string base; { char* bp = SDL_GetBasePath(); base = bp ? bp : ""; if (bp) SDL_free(bp); }
+        std::string base = userDir();
         auto hasData = [](const std::string& d) { FILE* f = fopen((d + "/DAT/DATA01.BIN").c_str(), "rb"); if (f) fclose(f); return f != nullptr; };
-        std::string ini; { FILE* f = fopen((base + "fury_settings.ini").c_str(), "r"); if (f) { char ln[512]; while (fgets(ln, sizeof ln, f)) if (!strncmp(ln, "gamedir=", 8)) { ini = ln + 8; while (!ini.empty() && (ini.back() == '\n' || ini.back() == '\r')) ini.pop_back(); } fclose(f); } }
         if (argc > 1 && argv[1][0]) A.dir = argv[1];
-        else if (!ini.empty() && hasData(ini)) A.dir = ini;
-        else if (hasData(base)) { A.dir = base; while (A.dir.size() > 1 && (A.dir.back() == '/' || A.dir.back() == '\\')) A.dir.pop_back(); }
+        else if (!cfg.gamedir.empty() && hasData(cfg.gamedir)) A.dir = cfg.gamedir;
         else { A.dir = base; while (A.dir.size() > 1 && (A.dir.back() == '/' || A.dir.back() == '\\')) A.dir.pop_back(); }   // no game data found: error message below
         if (getenv("FURY_PRINTDIR")) fprintf(stderr, "gamedir: %s\n", A.dir.c_str());
     }
@@ -103,18 +122,29 @@ int main(int argc, char** argv) {
     std::vector<int> levels;
     for (int n = 1; n < 400; n++) { Level L = loadLevel(A.dir, n); if (L.ok) levels.push_back(n); }
     if (levels.empty()) {   // the original game files are not distributed with the port
-        std::string m = "The original game files were not found in:\n" + A.dir + "\n\nCopy the DAT, DEC, KMD, PIC, SND and SPR folders and INTRO.DAT of the original DOS game next to fury.exe, or set gamedir=<folder> in fury_settings.ini.";
+        std::string m = std::string(T("The original game files were not found in:")) + "\n" + A.dir + "\n\n" + T("Import them in the launcher (Game files), or copy the DAT, DEC, KMD, PIC, SND and SPR folders and INTRO.DAT of the original DOS game next to fury.exe.");
         fprintf(stderr, "%s\n", m.c_str()); if (argc <= 4) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Fury of the Furries", m.c_str(), nullptr); return 1; }
     int li = 0; for (size_t i = 0; i < levels.size(); i++) if (levels[i] == want) li = (int)i;
 
-    if (argc > 4) { SDL_setenv("SDL_VIDEODRIVER", "dummy", 1); SDL_setenv("SDL_AUDIODRIVER", "dummy", 1); }   // képernyőkép/teszt mód: ablak és hang nélkül
+    if (argc > 4) { SDL_setenv("SDL_VIDEODRIVER", "dummy", 1); SDL_setenv("SDL_AUDIODRIVER", "dummy", 1); }   // picture / test mode: no window, no sound
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
-    Settings cfg; cfg.load(userDir() + "fury_settings.ini");   // beállítások (launcher)
-    Video video; if (!video.init(cfg, argc > 4)) { fprintf(stderr, "Video: %s\n", SDL_GetError()); return 1; }
+#ifdef __ANDROID__
+    setting_event = SDL_RegisterEvents(1);   // the drop-down menu's settings (android.c)
+#else
+    setting_event = 0;
+#endif
+    Video video; if (!video.init(cfg, argc > 4, benchMode)) { fprintf(stderr, "Video: %s\n", SDL_GetError()); return 1; }
     SDL_Window* win = video.win;
     Pad pad; pad.cfg = &cfg; pad.touch = &video.touch; pad.open();
+    if (touchEdit) {   // --touch-edit: the buttons over a plain background; DONE (or Back) saves and leaves
+        video.last.assign(Video::W * Video::H, 0xFF2A1A4A); video.lastW = Video::W; video.touch.shown = true;
+        applySetting(video, "edit", 1); menuLoop(video);
+        video.destroy(); SDL_Quit(); return 0;
+    }
 
-    Audio audio; audio.init(A.dir); audio.enabled = (argc <= 4);   // alapból szól (M = be/ki); teszt módban (argc>4) néma
+    Audio audio; audio.init(A.dir); audio.enabled = (argc <= 4) && cfg.sound && !benchMode;   // fury.ini sound= (M toggles); silent in tests and the benchmark
+    audio.volume = cfg.volume; audio.musicVolume = cfg.music;
+    video.onVolume = [&](int v, int m) { audio.volume = v; audio.musicVolume = m; };
     Game g; auto canvas = std::make_unique<Canvas>();
     static int liqC = 1;
     struct Part { int x, y; uint32_t c; bool alive; int vx = 0, vy = 0; int ci = 0; };
@@ -123,7 +153,7 @@ int main(int argc, char** argv) {
     std::vector<Game> parents;   // bónuszpálya-verem ([5225])
     auto loadIdx = [&](int idx) { li = (idx % (int)levels.size() + (int)levels.size()) % (int)levels.size(); Level L = loadLevel(A.dir, levels[li]); parents.clear(); g.start(L, A.getDecor(L.world)); g.bonusDepth = 0; };
     loadIdx(li);
-    bool debug = false, running = true; Uint32 doneAt = 0; Input last_in;
+    bool debug = false, running = true, devKeys = getenv("FURY_DEBUG") != nullptr; Uint32 doneAt = 0; Input last_in;
     const SDL_Keycode quit = SDLK_ESCAPE;
     int shotFrames = argc > 4 ? atoi(argv[3]) : -1; const char* shotPath = argc > 4 ? argv[4] : nullptr; int frame = 0; std::map<int, std::array<int, 4>> trace; (void)0;
     // ---- az eredeti menü és átvezető képernyők (frontend.hpp): bevezető -> főmenü -> (világ eleji kép) -> pálya-bevezető -> pálya
@@ -137,10 +167,8 @@ int main(int argc, char** argv) {
         if (const char* ck = getenv("FURY_CINE")) { const char* fu = getenv("FURY_FURRY"); while (!F.quit) F.cinematic(atoi(ck), fu ? atoi(fu) : 1, 7, getenv("FURY_NOLIVES") != nullptr); return 0; }   // teszt: átvezető animáció
         if (const char* ks = getenv("FURY_KEYS")) { const char* p = ks; long t; char c; int n; while (sscanf(p, "%ld:%c%n", &t, &c, &n) == 2) { F.script.push_back({t, c}); p += n; if (*p == ',') p++; } }
     }
-    if (!shotPath && argc <= 2 && cfg.showLauncher) { F.escQuits = true; bool go = F.launcher(); F.escQuits = false; if (!go || F.quit) { video.destroy(); SDL_Quit(); return 0; } }   // indulás előtti beállítások
-    if (frontTest && getenv("FURY_LAUNCHER")) { F.launcher(); return 0; }   // teszt: a launcher képe (FURY_KEYS)
-    if (frontTest && getenv("FURY_ORIGINTRO")) { F.originalIntro(A.dir + "/INTRO.DAT"); return 0; }   // teszt: az eredeti bevezető képe a shotFrames. visszafutásnál
-    if (!shotPath && argc <= 2 && cfg.intro) { F.originalIntro(A.dir + "/INTRO.DAT"); if (F.quit) { video.destroy(); SDL_Quit(); return 0; } }   // az eredeti bevezető (GO.BAT: intro -> játék)   // teszt: a launcher képe (FURY_KEYS)
+    if (frontTest && getenv("FURY_ORIGINTRO")) { F.originalIntro(A.dir + "/INTRO.DAT"); return 0; }   // tests: the original intro at shotFrames
+    if (!shotPath && !benchMode && argc <= 2 && cfg.intro) { F.originalIntro(A.dir + "/INTRO.DAT"); if (F.quit) { video.destroy(); SDL_Quit(); return 0; } }   // the original intro (GO.BAT: intro -> game)
     enum Scene { FRONT, PLAY };
     Scene scene = shotPath && !frontTest ? PLAY : FRONT;
     bool menuOnly = false;   // játék közbeni Esc: vissza a főmenübe a bevezető nélkül
@@ -181,9 +209,48 @@ int main(int argc, char** argv) {
         scene = PLAY; return true;
     };
     auto endDemo = [&]() {   // 6ceb -> 6d79 -> 049a: gomb volt -> menü ([3]), különben újra a bevezető és a következő demó
+        if (benchMode) { startDemo(0); return; }   // the benchmark goes on with the same demo
         demo = false; g.demoMode = false; scene = FRONT; menuOnly = demoKey;
     };
     if (shotPath && getenv("FURY_DEMO")) { startDemo(atoi(getenv("FURY_DEMO"))); }
+    // --benchmark: the first demo (always the same input) as fast as it goes with the chosen display settings; frames 60..1560 are
+    // measured, the result is added to benchmark.txt. --tune <fps>: the same, but the filters and effects take turns from the finest to
+    // the fastest; the first that holds the target (its slowest 5% too) is kept in fury.ini, the result goes to tune.txt.
+    std::vector<double> bms; Uint64 bLast = 0; int bFrame = 0, bStep = -1, bEff0 = cfg.effect, bBf = cfg.filter, bBe = cfg.effect; double bBest = 0;
+    auto benchStep = [&]() -> bool {
+        Uint64 now = SDL_GetPerformanceCounter(); double ms = bLast ? (double)(now - bLast) * 1000.0 / (double)SDL_GetPerformanceFrequency() : 0; bLast = now;
+        if (++bFrame <= 60) return true;
+        bms.push_back(ms);
+        auto slowFps = [&](size_t part) { std::vector<double> v = bms; std::sort(v.rbegin(), v.rend()); size_t n = std::max<size_t>(1, v.size() / part); double w = 0; for (size_t i = 0; i < n; i++) w += v[i]; return n * 1000.0 / w; };
+        if (!tuneFps) {
+            if (bms.size() < 1500) return true;
+            double sum = 0; for (double v : bms) sum += v;
+            int w = 0, h = 0; SDL_GetRendererOutputSize(video.ren, &w, &h);
+            FILE* f = fopen((userDir() + "benchmark.txt").c_str(), "a");
+            if (f) { fprintf(f, "%s: %.0f FPS, %s: %.0f FPS  (%dx%d, %s: %s, %s: %s)\n", T("average"), bms.size() * 1000.0 / sum, T("slowest 1%"), slowFps(100), w, h,
+                             T("Filter"), T(FILTER_NAME[cfg.filter]), T("Effect"), T(EFFECT_NAME[cfg.effect])); fclose(f); }
+            return false;
+        }
+        static const int order[4] = {3, 2, 1, 0};   // bicubic, sharp bilinear, bilinear, nearest
+        if (bStep >= 0 && bms.size() < 225) return true;
+        bool done = false;
+        if (bStep >= 0) {
+            bms.erase(bms.begin(), bms.begin() + 25);   // the frames right after a change do not count
+            double fps = slowFps(20);
+            if (fps > bBest) { bBest = fps; bBf = cfg.filter; bBe = cfg.effect; }
+            if (fps >= tuneFps) { bBest = fps; bBf = cfg.filter; bBe = cfg.effect; done = true; }
+        }
+        bms.clear();
+        if (!done && ++bStep < 4 * (bEff0 + 1)) {
+            cfg.filter = order[bStep % 4]; cfg.effect = bEff0 - bStep / 4;
+            char t[160]; snprintf(t, sizeof t, "%s, %s", T(FILTER_NAME[cfg.filter]), T(EFFECT_NAME[cfg.effect])); osd_show(t);
+            return true;
+        }
+        cfg.set("filter", bBf); cfg.set("effect", bBe);
+        FILE* f = fopen((userDir() + "tune.txt").c_str(), "w"); if (f) { fprintf(f, "%d %d %d %d %.0f\n", done, tuneFps, bBf, bBe, bBest); fclose(f); }
+        return false;
+    };
+    if (benchMode) { startDemo(0); cfg.fps = 1; }
 
     while (running) {
         Uint32 t0 = SDL_GetTicks();
@@ -207,31 +274,35 @@ int main(int argc, char** argv) {
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_QUIT) running = false;
             normKey(ev);
+            if (settingEvent(video, ev)) continue;   // the drop-down settings menu (Android)
             pad.handle(ev);
-            if (video.key(ev.key)) continue;
+            if (video.key(ev)) continue;
             if (demo && ev.type == SDL_FINGERDOWN) { if (!demoKey) { demoKey = true; if (!g.explode && !g.deathWait && !g.levelDone) g.die("demo vege"); } continue; }   // érintés a demóban = gomb
-            if (ev.type == SDL_CONTROLLERBUTTONDOWN && ev.cbutton.button == SDL_CONTROLLER_BUTTON_START && !shotPath) { scene = FRONT; menuOnly = true; continue; }   // Start = Esc (menü)
+            if (ev.type == SDL_CONTROLLERBUTTONDOWN && pad.is(P_MENU, ev.cbutton.button) && !shotPath) { scene = FRONT; menuOnly = true; continue; }   // Start = Esc (the menu)
             if (demo && ((ev.type == SDL_KEYDOWN && !ev.key.repeat && ev.key.keysym.sym != SDLK_m) || ev.type == SDL_CONTROLLERBUTTONDOWN)) {   // 4210: gomb a demóban -> szétrobbanás ([1fbf]=1), majd menü
                 if (!demoKey) { demoKey = true; if (!g.explode && !g.deathWait && !g.levelDone) g.die("demo vege"); } continue; }
             if (ev.type == SDL_KEYDOWN && !ev.key.repeat && ev.key.keysym.sym == SDLK_ESCAPE && !shotPath) { scene = FRONT; menuOnly = true; continue; }
             if (ev.type == SDL_KEYDOWN && !ev.key.repeat) {
                 if (ev.key.keysym.sym == quit) running = false;
-                if (ev.key.keysym.sym == SDLK_F1) debug = !debug;
-                if (ev.key.keysym.sym == SDLK_PAGEUP || ev.key.keysym.sym == SDLK_RIGHTBRACKET) loadIdx(li + 1);
-                if (ev.key.keysym.sym == SDLK_PAGEDOWN || ev.key.keysym.sym == SDLK_LEFTBRACKET) loadIdx(li - 1);
-                if (ev.key.keysym.sym == SDLK_r) loadIdx(li);
-                if (ev.key.keysym.sym == SDLK_m) audio.enabled = !audio.enabled;
+                if (ev.key.keysym.sym == SDLK_m) { audio.enabled = !audio.enabled; cfg.set("sound", audio.enabled); osd_show(T(audio.enabled ? "Sound on" : "Sound off")); }
+                if (devKeys) {   // FURY_DEBUG=1: F1 solid area, [ / ] level, R restart
+                    if (ev.key.keysym.sym == SDLK_F1) debug = !debug;
+                    if (ev.key.keysym.sym == SDLK_RIGHTBRACKET) loadIdx(li + 1);
+                    if (ev.key.keysym.sym == SDLK_LEFTBRACKET) loadIdx(li - 1);
+                    if (ev.key.keysym.sym == SDLK_r) loadIdx(li);
+                }
             }
         }
         if (scene != PLAY) continue;
         audio.music(songFor(g.level.world));   // 1000:08be: pályán a világ dala
         const Uint8* k = SDL_GetKeyboardState(nullptr);
         Input in;
-        in.left = k[SDL_SCANCODE_LEFT] || k[SDL_SCANCODE_A];
-        in.right = k[SDL_SCANCODE_RIGHT] || k[SDL_SCANCODE_D];
-        in.jump = k[SDL_SCANCODE_UP] || k[SDL_SCANCODE_W] || k[SDL_SCANCODE_SPACE];
-        in.down = k[SDL_SCANCODE_DOWN] || k[SDL_SCANCODE_S];
-        in.fire = k[SDL_SCANCODE_F] || k[SDL_SCANCODE_LCTRL] || k[SDL_SCANCODE_RETURN];
+        bool ctrlArrows = (SDL_GetModState() & KMOD_CTRL) && (k[SDL_SCANCODE_UP] || k[SDL_SCANCODE_DOWN]);   // Ctrl+Up / Down is the volume
+        in.left = cfg.held(K_LEFT, k);
+        in.right = cfg.held(K_RIGHT, k);
+        in.jump = cfg.held(K_JUMP, k) && !ctrlArrows;
+        in.down = cfg.held(K_DOWN, k) && !ctrlArrows;
+        in.fire = cfg.held(K_FIRE, k);
         pad.poll(); in.left |= pad.left; in.right |= pad.right; in.jump |= pad.up || pad.jump; in.down |= pad.down; in.fire |= pad.fire;
         { // a pályaindító ENTER még lenyomva: a TŰZ csak felengedés után számít (különben induláskor kilő egyet)
             static bool fireBlock = false;
@@ -749,12 +820,13 @@ int main(int argc, char** argv) {
             fclose(f); printf("player %d %d lives %d coins %d ents %zu\n", px, py, g.lives, g.coins, (size_t)0); running = false;
         }
         video.present(canvas->px, canvas->w);
+        if (benchMode && !benchStep()) running = false;
 
         char title[200];
         snprintf(title, sizeof title, "Fury v" FURY_VERSION " - palya %d | tipus %d | erme %d elet %d | x %d y %d %s%s", g.level.number, g.furry, g.coins, g.lives, px, py, g.messageTimer > 0 ? "| " : "", g.messageTimer > 0 ? g.message.c_str() : "");
         if (g.messageTimer > 0) g.messageTimer--;
         SDL_SetWindowTitle(win, title);
-        Uint32 dt = SDL_GetTicks() - t0; if (!shotPath && dt < 1000 / FPS) SDL_Delay(1000 / FPS - dt);
+        Uint32 dt = SDL_GetTicks() - t0; if (!shotPath && !benchMode && dt < 1000 / FPS) SDL_Delay(1000 / FPS - dt);
     }
     video.destroy(); SDL_Quit();
     return 0;

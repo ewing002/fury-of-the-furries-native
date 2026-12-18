@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenFury - Fury of the Furries, native port</title>
+<style>
+:root{--bg:#120e1c;--card:#1c1729;--ink:#efecf5;--dim:#b8b0c8;--line:#322a46;--acc:#ff9628}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Segoe UI",Roboto,system-ui,sans-serif}
+header{position:relative;padding:34px 20px 24px;text-align:center;background:#2a1a4a url(data/launcher_scene.bmp) center/cover;image-rendering:pixelated;border-bottom:1px solid var(--line)}
+header:before{content:"";position:absolute;inset:0;background:rgba(14,10,24,.72)}
+header>*{position:relative}
+header img{max-height:170px;mix-blend-mode:screen}
+h1{margin:4px 0 0;font-size:30px;font-weight:600}
+header p{margin:2px 0 0;color:var(--dim)}
+.sw{margin-top:14px}
+.sw button{font:inherit;font-size:14px;padding:5px 16px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;cursor:pointer}
+.sw button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#1a0f05}
+main{max-width:860px;margin:0 auto;padding:10px 20px 60px}
+h2{margin:36px 0 10px;font-size:21px;font-weight:600;color:var(--acc)}
+h3{margin:20px 0 6px;font-size:17px;font-weight:600}
+table{width:100%;border-collapse:collapse;background:var(--card);border-radius:10px;overflow:hidden}
+th,td{padding:9px 14px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}
+th{font-weight:600;color:var(--dim);font-size:14px}
+td:first-child{width:38%}
+kbd{display:inline-block;padding:1px 8px;border:1px solid #4d4466;border-bottom-width:2px;border-radius:6px;background:#261f38;font:14px "Segoe UI",Roboto,sans-serif;white-space:nowrap}
+code{background:#261f38;padding:1px 6px;border-radius:5px;font-size:14px}
+ul,ol{padding-left:22px}
+li{margin:4px 0}
+body.hu .en,body.en .hu{display:none}
+</style>
+</head>
+<body class="en">
+<header>
+<img src="data/launcher_logo.bmp" alt="OpenFury" onerror="this.outerHTML='&lt;h1&gt;OpenFury&lt;/h1&gt;'">
+<p>Fury of the Furries &middot; Kalisto / Mindscape, DOS, 1993 &middot; native port for Windows and Android</p>
+<div class="sw"><button data-l="hu">Magyar</button> <button data-l="en">English</button></div>
+</header>
+
+<main class="hu">
+<h2>Indítás</h2>
+<p>A <code>fury.exe</code> a launcherrel indul. Itt mindent be lehet állítani, aztán az <b>Indítás</b> gomb elindítja a játékot. Ha 10 másodpercig nem nyúlsz semmihez, magától elindul; a visszaszámlálás az Indítás gombon látszik, bármilyen billentyű, egérmozdulat vagy kontrollergomb leállítja. Az idő a <b>Játék</b> oldalon állítható (Ki / 3 … 60 mp). A launcher egérrel, billentyűzettel és kontrollerrel is kezelhető. Androidon ugyanez a beállító képernyő jelenik meg a játék előtt.</p>
+<p>Parancssorból: <code>fury.exe --play</code> rögtön a játékot indítja, <code>--benchmark</code> a benchmarkot, <code>--tune 60</code> a hozzáigazítást 60 FPS-re.</p>
+
+<h2>Játékfájlok importálása</h2>
+<p>A játék fájljai nincsenek mellékelve: a saját Fury of the Furries példányodból kell beolvasni őket. A launcher <b>Játékfájlok</b> oldalán (Androidon a <b>Játékfájlok</b> kártyán) válaszd ki a DOS-os játék mappáját (benne <code>DAT</code>, <code>DEC</code>, <code>KMD</code>, <code>PIC</code>, <code>SND</code>, <code>SPR</code>, <code>INTRO.DAT</code>) vagy egy <code>.zip</code>-et, amiben ezek vannak. A fájlokat a nevük alapján a helyükre teszi (a mappaszerkezet nem számít), ellenőrzi, és érthetően kiírja, ha valami hiányzik. Az eredeti fájljaidat csak olvassa. Az <code>INTRO.DAT</code> nélkül is játszható, csak az eredeti intró marad el.</p>
+
+<h2>Irányítás</h2>
+<table>
+<tr><th>Mit csinál</th><th>Billentyűzet</th><th>Kontroller</th></tr>
+<tr><td>Járás</td><td><kbd>&larr;</kbd> <kbd>&rarr;</kbd> (vagy <kbd>A</kbd> <kbd>D</kbd>)</td><td>d-pad vagy bal kar</td></tr>
+<tr><td>Ugrás</td><td><kbd>&uarr;</kbd> (vagy <kbd>W</kbd>, <kbd>Szóköz</kbd>)</td><td><kbd>A</kbd></td></tr>
+<tr><td>Tűz / képesség használata</td><td><kbd>Bal Ctrl</kbd> (vagy <kbd>F</kbd>, <kbd>Enter</kbd>)</td><td><kbd>X</kbd> vagy jobb ravasz</td></tr>
+<tr><td>Le / szőrmók váltása</td><td><kbd>&darr;</kbd> (vagy <kbd>S</kbd>)</td><td>d-pad le</td></tr>
+<tr><td>A játék menüje, kilépés a pályáról</td><td><kbd>Esc</kbd></td><td><kbd>Start</kbd></td></tr>
+<tr><td>Vissza a menükben</td><td><kbd>Backspace</kbd></td><td><kbd>B</kbd></td></tr>
+<tr><td>Választás a menükben</td><td><kbd>Enter</kbd> vagy a tűz</td><td><kbd>A</kbd></td></tr>
+<tr><td>Pályaválasztás (főmenü)</td><td><kbd>L</kbd></td><td><kbd>Y</kbd></td></tr>
+</table>
+<p><b>Szőrmók váltása:</b> állj meg a talajon, nyomd le a <kbd>&darr;</kbd>-t, a <kbd>&larr;</kbd> / <kbd>&rarr;</kbd> választ a pályán elérhető szőrmókok közül, a tűz, az ugrás vagy a le gomb rögzíti. A sárga lő, a piros átrágja a falat, a kék úszik, a zöld kötéllel lendül.</p>
+<p>A járás, az ugrás, a le és a tűz billentyűje a launcher <b>Billentyűzet</b> oldalán, a kontroller gombjai a <b>Kontroller</b> oldalon átállíthatók (jobb klikk: még egy gomb ugyanarra). A nyilak, a WASD, a Szóköz és az Enter mindig működik. A kontroller játék közben is csatlakoztatható.</p>
+
+<h3>Érintős irányítás (Android)</h3>
+<p>Bal oldalt a nyolcirányú pad (fel = ugrás, le = szőrmók váltása), jobb oldalt az <b>Ugrás</b> és a <b>Tűz</b> gomb, fent az <b>Esc</b> és a menü gomb. Kontroller használatakor a gombok eltűnnek, érintésre visszajönnek.</p>
+<ul>
+<li><b>Áthelyezés, átméretezés:</b> a launcher <b>Érintős irányítás</b> kártyáján a <b>Gombok elrendezése</b>, vagy játék közben a lenyíló menüből. Húzd a gombokat a helyükre; a <b>-</b> és <b>+</b> az utoljára megérintett gomb méretét állítja, az <b>Alaphelyzet</b> visszaállítja az eredeti helyeket, a <b>Kész</b> elmenti.</li>
+<li><b>Láthatóság:</b> ki / automatikus (eltűnnek kontrollerrel) / mindig, és az átlátszóság.</li>
+</ul>
+
+<h2>További billentyűk játék közben</h2>
+<table>
+<tr><td><kbd>F11</kbd> vagy <kbd>Alt</kbd>+<kbd>Enter</kbd></td><td>ablak / teljes képernyő</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>F11</kbd></td><td>FPS-kijelzés be / ki</td></tr>
+<tr><td><kbd>F12</kbd></td><td>képmentés a <code>screenshots</code> mappába</td></tr>
+<tr><td><kbd>Insert</kbd> / <kbd>Delete</kbd></td><td>következő / előző méretező szűrő</td></tr>
+<tr><td><kbd>Home</kbd> / <kbd>End</kbd></td><td>következő / előző effekt</td></tr>
+<tr><td><kbd>Page Up</kbd> / <kbd>Page Down</kbd></td><td>az effekt erőssége (<kbd>Shift</kbd>-tel az ívelt CRT íve)</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>&uarr;</kbd> / <kbd>&darr;</kbd></td><td>hangerő</td></tr>
+<tr><td><kbd>M</kbd></td><td>hang be / ki</td></tr>
+</table>
+<p>Minden váltás rövid időre megjelenik a képernyőn, és elmentődik.</p>
+
+<h3>Lenyíló menü (Android)</h3>
+<p>Játék közben a jobb felső kis gomb (kontrollerről a jobb kar lenyomása) egy menüt nyit: méretező szűrő, effekt és erőssége, FPS-kijelzés, hangerő, az érintős gombok láthatósága, átlátszósága és elrendezése. Amíg nyitva van, a játék áll, és minden változás rögtön látszik.</p>
+
+<h2>A launcher oldalai</h2>
+<table>
+<tr><td>Képernyő</td><td>ablak / teljes képernyő, ablakméret, teljes képernyős felbontás, képarány (4:3, 8:5, egész szorzó, kitöltés, 16:9 és 21:9 széles játéktér), méretező szűrő, effekt, erősség, ív, függőleges szinkron, FPS-kijelzés</td></tr>
+<tr><td>Hang</td><td>hang be / ki, hangerő, a zene hangereje</td></tr>
+<tr><td>Billentyűzet</td><td>a játék billentyűi, a többi billentyű listája</td></tr>
+<tr><td>Kontroller</td><td>a gombok átállítása, holtsáv</td></tr>
+<tr><td>Játék</td><td>eredeti intró, pályaválasztás, magától indulás, cél-FPS és hozzáigazítás, Eredeti, alapbeállítások, benchmark, a képmentések mappája, ez a leírás</td></tr>
+<tr><td>Nyelv</td><td>a launcher és a játék nyelve, nyelv hozzáadása, szövegek kimentése és betöltése</td></tr>
+<tr><td>Játékfájlok</td><td>import mappából vagy .zip-ből</td></tr>
+</table>
+<p>A bal alsó sarokban a verziószám és a build dátuma látszik.</p>
+
+<h2>Kiegészítések az eredetihez képest</h2>
+<p>Mindegyik külön kikapcsolható. A launcher <b>Játék</b> oldalán (Androidon a bal oldali gombok között) az <b>Eredeti</b> (Original) gomb egyszerre kikapcsolja mindet: éles szűrő, effekt nélkül, 4:3, FPS nélkül, pályaválasztás nélkül, eredeti intróval.</p>
+<table>
+<tr><td>Méretező szűrő</td><td>éles bilineáris, bilineáris, bikubikus (az eredeti kép: Nearest)</td></tr>
+<tr><td>Képernyőeffekt</td><td>scanline, CRT, ívelt CRT, állítható erősséggel és ívvel</td></tr>
+<tr><td>Képarány, széles játéktér</td><td>16:9 / 21:9-ben többet mutat a pályából torzítás nélkül; a menük 4:3-ak maradnak</td></tr>
+<tr><td>Pályaválasztás</td><td><kbd>L</kbd> (kontrolleren <kbd>Y</kbd>) a főmenüben: a térkép bármelyik pályája</td></tr>
+<tr><td>FPS-kijelzés</td><td>alapból kikapcsolva</td></tr>
+<tr><td>Hangerő, zene hangereje, kontroller, érintős irányítás, átállítható billentyűk</td><td>kényelmi funkciók; az alapértékük az eredeti viselkedés</td></tr>
+<tr><td>Fordítás, ékezetek</td><td>a játék szövegei nyelvi fájlból jönnek; az ékezeteket a port rakja a betűk fölé</td></tr>
+</table>
+
+<h2>Mentés</h2>
+<p>A játék úgy ment, mint az eredeti: a négy játékhely (A–D) haladása magától a <code>GAMEDAT.BIN</code> fájlba kerül (PC-n az exe mellé, Androidon az alkalmazás belső tárába). A főmenüben az <b>Előző játék újra</b> vagy egy játékhely választásával folytatható.</p>
+
+<h2>Benchmark és cél-FPS</h2>
+<p>A <b>Benchmark indítása</b> gomb a launcher <b>Játék</b> oldalán mindig ugyanazt a demót játssza le korlátlan sebességgel, a beállított képpel; a végén kiírja az átlagot és a leglassabb 1%-ot, és hozzáírja a <code>benchmark.txt</code> fájlhoz. Maga a játék 35 képkocka/másodperccel fut, mint DOS alatt.</p>
+<p><b>Cél-FPS és hozzáigazítás:</b> válaszd ki a kívánt FPS-t, és a <b>Beállítások hozzáigazítása</b> gomb rövid mérésekkel sorra kipróbálja a szűrőket (a bikubikustól az élesig) és szükség esetén egyre könnyebb effektet. Az első, a célt tartó beállítást elmenti, és kiírja az eredményt.</p>
+
+<h2>Nyelvek és fordítás</h2>
+<p>A launcher és a játék is alapból a rendszer nyelvén indul, ha van hozzá fordítás, különben angolul. A <b>Nyelv</b> oldalon átállítható. A szövegek a <code>lang</code> mappában vannak: <code>lang\&lt;kód&gt;.txt</code> a launcheré, <code>lang\game\&lt;kód&gt;.txt</code> a játéké (UTF-8, szövegszerkesztővel írható). A német, francia, spanyol és olasz nyelvhez a játék saját eredeti fordításait használja.</p>
+<h3>Új nyelv hozzáadása</h3>
+<ol>
+<li>A <b>Nyelv hozzáadása</b> listában válaszd ki a nyelvet (elöl a rendszer nyelve). Megerősítés után kimenti mindkét szövegfájlt a már ismert fordításokkal, és átáll rá. Meglévő fájlt soha nem ír felül.</li>
+<li>Írd a fordítást a <code>=&gt;</code> jelek után. Ami üres marad, az angolul jelenik meg. A <code>***x***</code> jelek és a <code>|</code> (új sor) maradjanak.</li>
+<li>Kész fordítás betöltése: <b>Lefordított fájl betöltése</b>; a fájl neve mondja meg a nyelvet (<code>de-launcher.txt</code>, <code>de-game.txt</code>). Kimenteni <b>A launcher szövegeinek kimentése</b> és <b>A játék szövegeinek kimentése</b> gombbal lehet.</li>
+</ol>
+<p>A játék szövegei: a menük, a pályák nevei és bevezetői, az időtúllépés és a játék vége üzenetei, a stáblista címei és a port üzenetei. A képekbe rajzolt feliratok (a logók, a térkép) nem fordíthatók. Az ékezetes betűket a port rakja össze, a kis betűkészletben (a menü feliratai alatt) jelek nélkül.</p>
+
+<h2>Ha gond van</h2>
+<ul>
+<li><b>„Hiányoznak a játék fájljai”:</b> importáld őket a <b>Játékfájlok</b> oldalon. Ha valami hiányzik, a launcher kiírja, melyik mappa.</li>
+<li>A beállítások a <code>fury.ini</code> fájlban vannak; az <b>Alapbeállítások</b> gomb vagy a fájl törlése mindent visszaállít.</li>
+<li>Ha a kép akad, kapcsold be a függőleges szinkront, vagy próbáld ki a <b>Beállítások hozzáigazítása</b> gombot.</li>
+<li>Nincs hang: nézd meg a <b>Hang</b> oldalt, és hogy játék közben nem nyomtad-e meg az <kbd>M</kbd>-et.</li>
+<li>A kontrollert nem látja: csatlakoztasd újra; a <b>Kontroller</b> oldal kiírja, ha megtalálta.</li>
+</ul>
+</main>
+
+<main class="en">
+<h2>Starting</h2>
+<p><code>fury.exe</code> opens the launcher. Everything can be set there, then <b>Play</b> starts the game. If you touch nothing for 10 seconds it starts by itself; the countdown shows on the Play button, and any key, mouse move or controller button stops it. The time is set on the <b>Game</b> page (Off / 3 … 60 s). The launcher works with the mouse, the keyboard and a controller. On Android the same settings screen comes before the game.</p>
+<p>From the command line: <code>fury.exe --play</code> starts the game right away, <code>--benchmark</code> the benchmark, <code>--tune 60</code> the tuning for 60 FPS.</p>
+
+<h2>Importing the game's files</h2>
+<p>The game's files are not included: they are read from your own copy of Fury of the Furries. On the launcher's <b>Game files</b> page (on Android the <b>Game files</b> card) choose the folder of the DOS game (with <code>DAT</code>, <code>DEC</code>, <code>KMD</code>, <code>PIC</code>, <code>SND</code>, <code>SPR</code> and <code>INTRO.DAT</code>) or a <code>.zip</code> of it. The files are put in their places by name (the folder layout does not matter), checked, and the launcher tells you clearly if something is missing. Your files are only read. The game plays without <code>INTRO.DAT</code> too, only the original intro is left out.</p>
+
+<h2>Controls</h2>
+<table>
+<tr><th>Action</th><th>Keyboard</th><th>Controller</th></tr>
+<tr><td>Walk</td><td><kbd>&larr;</kbd> <kbd>&rarr;</kbd> (or <kbd>A</kbd> <kbd>D</kbd>)</td><td>d-pad or left stick</td></tr>
+<tr><td>Jump</td><td><kbd>&uarr;</kbd> (or <kbd>W</kbd>, <kbd>Space</kbd>)</td><td><kbd>A</kbd></td></tr>
+<tr><td>Fire / use the ability</td><td><kbd>Left Ctrl</kbd> (or <kbd>F</kbd>, <kbd>Enter</kbd>)</td><td><kbd>X</kbd> or right trigger</td></tr>
+<tr><td>Down / change furry</td><td><kbd>&darr;</kbd> (or <kbd>S</kbd>)</td><td>d-pad down</td></tr>
+<tr><td>The game's menu, leave the level</td><td><kbd>Esc</kbd></td><td><kbd>Start</kbd></td></tr>
+<tr><td>Back in the menus</td><td><kbd>Backspace</kbd></td><td><kbd>B</kbd></td></tr>
+<tr><td>Choose in the menus</td><td><kbd>Enter</kbd> or fire</td><td><kbd>A</kbd></td></tr>
+<tr><td>Level select (main menu)</td><td><kbd>L</kbd></td><td><kbd>Y</kbd></td></tr>
+</table>
+<p><b>Changing furry:</b> stand still on the ground and press <kbd>&darr;</kbd>; <kbd>&larr;</kbd> / <kbd>&rarr;</kbd> choose among the furries of the level, fire, jump or down picks one. The yellow one shoots, the red one bites through walls, the blue one swims, the green one swings on a rope.</p>
+<p>The keys for walking, jumping, down and fire are set on the launcher's <b>Keyboard</b> page, the controller buttons on the <b>Controller</b> page (right click: one more button for the same action). The arrows, WASD, Space and Enter always work. A controller can be connected during the game too.</p>
+
+<h3>Touch controls (Android)</h3>
+<p>On the left the eight-way pad (up = jump, down = change furry), on the right the <b>Jump</b> and <b>Fire</b> buttons, at the top <b>Esc</b> and the menu button. They disappear while a controller is used and come back at a touch.</p>
+<ul>
+<li><b>Moving, resizing:</b> <b>Arrange the buttons</b> on the launcher's <b>Touch controls</b> card, or from the dropdown menu in the game. Drag the buttons where you want them; <b>-</b> and <b>+</b> size the one touched last, <b>Default</b> puts them back, <b>Done</b> saves.</li>
+<li><b>Visibility:</b> off / automatic (hidden with a controller) / always, and the transparency.</li>
+</ul>
+
+<h2>More keys in the game</h2>
+<table>
+<tr><td><kbd>F11</kbd> or <kbd>Alt</kbd>+<kbd>Enter</kbd></td><td>window / fullscreen</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>F11</kbd></td><td>FPS on / off</td></tr>
+<tr><td><kbd>F12</kbd></td><td>screenshot into the <code>screenshots</code> folder</td></tr>
+<tr><td><kbd>Insert</kbd> / <kbd>Delete</kbd></td><td>next / previous scaling filter</td></tr>
+<tr><td><kbd>Home</kbd> / <kbd>End</kbd></td><td>next / previous effect</td></tr>
+<tr><td><kbd>Page Up</kbd> / <kbd>Page Down</kbd></td><td>effect strength (with <kbd>Shift</kbd>: the curve of the curved CRT)</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>&uarr;</kbd> / <kbd>&darr;</kbd></td><td>volume</td></tr>
+<tr><td><kbd>M</kbd></td><td>sound on / off</td></tr>
+</table>
+<p>Every change shows on the screen for a moment and is saved.</p>
+
+<h3>Dropdown menu (Android)</h3>
+<p>In the game the small button at the top right (on a controller: press the right stick) opens a menu: scaling filter, effect and its strength, FPS, volume, and the visibility, transparency and layout of the touch buttons. While it is open the game waits, and every change shows at once.</p>
+
+<h2>The launcher's pages</h2>
+<table>
+<tr><td>Display</td><td>window / fullscreen, window size, fullscreen resolution, aspect ratio (4:3, 8:5, whole-number scale, fill, 16:9 and 21:9 wide playfield), scaling filter, effect, strength, curve, vertical sync, FPS</td></tr>
+<tr><td>Sound</td><td>sound on / off, volume, music volume</td></tr>
+<tr><td>Keyboard</td><td>the game's keys, the list of the other keys</td></tr>
+<tr><td>Controller</td><td>button mapping, dead zone</td></tr>
+<tr><td>Game</td><td>original intro, level select, start by itself, target FPS and tuning, Original, defaults, benchmark, screenshots folder, this manual</td></tr>
+<tr><td>Language</td><td>language of the launcher and the game, adding a language, saving and loading the texts</td></tr>
+<tr><td>Game files</td><td>import from a folder or a .zip</td></tr>
+</table>
+<p>The version number and the build date are at the bottom left.</p>
+
+<h2>Additions to the original</h2>
+<p>Each one can be switched off. The <b>Original</b> button on the launcher's <b>Game</b> page (on Android among the buttons on the left) switches all of them off at once: nearest filter, no effect, 4:3, no FPS, no level select, the original intro on.</p>
+<table>
+<tr><td>Scaling filter</td><td>sharp bilinear, bilinear, bicubic (the original picture: Nearest)</td></tr>
+<tr><td>Screen effect</td><td>scanlines, CRT, curved CRT, with adjustable strength and curve</td></tr>
+<tr><td>Aspect ratio, wide playfield</td><td>16:9 / 21:9 show more of the level without stretching; the menus stay 4:3</td></tr>
+<tr><td>Level select</td><td><kbd>L</kbd> (<kbd>Y</kbd> on a controller) in the main menu: any level of the map</td></tr>
+<tr><td>FPS display</td><td>off by default</td></tr>
+<tr><td>Volume, music volume, controller, touch controls, key mapping</td><td>conveniences; their defaults behave like the original</td></tr>
+<tr><td>Translation, accents</td><td>the game's texts come from language files; the port puts the accents over the letters</td></tr>
+</table>
+
+<h2>Saving</h2>
+<p>The game saves like the original: the progress of the four game slots (A–D) goes to <code>GAMEDAT.BIN</code> by itself (next to the exe on PC, in the app's own storage on Android). Go on with <b>Replay previous game</b> or a game slot in the main menu.</p>
+
+<h2>Benchmark and target FPS</h2>
+<p><b>Run benchmark</b> on the launcher's <b>Game</b> page plays the same demo every time at unlimited speed with the chosen picture settings; at the end it shows the average and the slowest 1%, and adds them to <code>benchmark.txt</code>. The game itself runs at 35 frames per second, as under DOS.</p>
+<p><b>Target FPS and tuning:</b> choose the frame rate you want, and <b>Tune the settings to it</b> tries the filters (from bicubic down to nearest) with short measurements, and lighter effects if needed. It keeps the first setting that holds the target, saves it and shows the result.</p>
+
+<h2>Languages and translation</h2>
+<p>The launcher and the game start in the system's language if there is a translation for it, otherwise in English. It can be changed on the <b>Language</b> page. The texts are in the <code>lang</code> folder: <code>lang\&lt;code&gt;.txt</code> for the launcher, <code>lang\game\&lt;code&gt;.txt</code> for the game (UTF-8, any text editor). For German, French, Spanish and Italian the game's own original translations are used.</p>
+<h3>Adding a language</h3>
+<ol>
+<li>Choose the language in the <b>Add a language</b> list (the system's language comes first). After you confirm, both text files are written with the translations already known, and the launcher switches to it. An existing file is never overwritten.</li>
+<li>Write the translations after the <code>=&gt;</code> arrows. What stays empty shows in English. Keep the <code>***x***</code> marks and the <code>|</code> (new line).</li>
+<li>To load a finished translation use <b>Load a translated file</b>; its name tells the language (<code>de-launcher.txt</code>, <code>de-game.txt</code>). <b>Save the launcher's texts</b> and <b>Save the game's texts</b> write them out.</li>
+</ol>
+<p>The game's texts: the menus, the level names and intros, the time-out and game-over messages, the credit titles and the port's messages. Text drawn into pictures (the logos, the map) cannot be translated. The port builds the accented letters itself; in the small font (under the menu) they are shown without the marks.</p>
+
+<h2>If something is wrong</h2>
+<ul>
+<li><b>"The game's files are missing":</b> import them on the <b>Game files</b> page. If something is missing, the launcher says which folder.</li>
+<li>The settings are in <code>fury.ini</code>; <b>Reset all settings</b> or deleting the file sets everything back.</li>
+<li>If the picture stutters, switch vertical sync on, or try <b>Tune the settings to it</b>.</li>
+<li>No sound: check the <b>Sound</b> page, and that <kbd>M</kbd> was not pressed in the game.</li>
+<li>The controller is not seen: connect it again; the <b>Controller</b> page shows when it is found.</li>
+</ul>
+</main>
+<script>
+function set(l){try{localStorage.furyLang=l}catch(e){}document.body.className=l;document.documentElement.lang=l;document.querySelectorAll('.sw button').forEach(function(b){b.setAttribute('aria-pressed',b.dataset.l==l)})}
+document.querySelectorAll('.sw button').forEach(function(b){b.onclick=function(){set(b.dataset.l)}});
+var first=location.hash.slice(1);try{first=first||localStorage.furyLang}catch(e){}
+set((first||navigator.language||'en').slice(0,2)=='hu'?'hu':'en');
+</script>
+</body>
+</html>

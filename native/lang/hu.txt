@@ -1,0 +1,192 @@
+# texts: launcher
+# Fury of the Furries - magyar. UTF-8; "English text => fordítás", a # sorok megjegyzések.
+language => Magyar
+
+# Display
+Display => Képernyő
+Mode => Mód
+F11 or Alt+Enter switches in the game. => Játék közben F11 vagy Alt+Enter vált.
+Window => Ablak
+Fullscreen => Teljes képernyő
+Window size => Ablakméret
+A 4:3 window, in whole multiples of 320 x 240. => 4:3-as ablak, a 320 x 240 egész számú többszöröse.
+Fullscreen resolution => Felbontás teljes képernyőn
+The desktop resolution is borderless and switches at once. => Az asztali felbontás keret nélküli, és azonnal vált.
+Aspect ratio => Képarány
+Scaling filter => Képszűrő
+Nearest is the original look. In the game: Insert / Delete. => A Nearest az eredeti kinézet. Játék közben: Insert / Delete.
+Nearest => Éles
+Sharp bilinear => Éles bilineáris
+Bilinear => Bilineáris
+Bicubic => Bikubikus
+Screen effect => Képernyőeffekt
+In the game: Home / End. => Játék közben: Home / End.
+None => Nincs
+Scanlines => Scanline
+CRT => CRT
+CRT curved => Ívelt CRT
+Effect strength => Effekt erőssége
+How dark it is between the picture lines. In the game: Page Up / Page Down. => Mennyire sötét a képsorok között. Játék közben: Page Up / Page Down.
+Curvature => Ív
+How much the curved CRT screen bends. In the game: Shift + Page Up / Page Down. => Mennyire hajlik az ívelt CRT. Játék közben: Shift + Page Up / Page Down.
+Vertical sync => Függőleges szinkron
+Off: no waiting for the screen (the game keeps its own pace). => Ki: nem vár a képernyőre (a játék a saját tempójában megy).
+Show FPS => FPS kijelzése
+Frames per second in the corner. The game itself runs at 35. In the game: Ctrl+F11. => Képkocka/másodperc a sarokban. A játék maga 35-tel fut. Játék közben: Ctrl+F11.
+
+# Sound
+Sound => Hang
+M switches it in the game. => Játék közben az M kapcsolja.
+Volume => Hangerő
+In the game: Ctrl+Up / Ctrl+Down. => Játék közben: Ctrl+Fel / Ctrl+Le.
+Music => Zene
+The AdLib music, against the sound effects. => Az AdLib zene hangereje a hangeffektekhez képest.
+The game's own menu can switch the music style and the sound effects too. => A játék saját menüjében a zene stílusa és a hangeffektek is állíthatók.
+
+# Keyboard
+Keyboard => Billentyűzet
+Walk left => Balra
+Click, then press a key. Right click: no key. The arrows, WASD, Space and Enter always work too. => Kattints, majd nyomj meg egy billentyűt. Jobb klikk: nincs billentyű. A nyilak, a WASD, a Szóköz és az Enter mindig működik.
+Walk right => Jobbra
+Jump => Ugrás
+Down / change furry => Le / szőrmók váltása
+Fire / use => Tűz / használat
+Esc: the game's menu => Esc: a játék menüje
+M: sound on / off => M: hang be / ki
+F11: fullscreen, Ctrl+F11: FPS => F11: teljes képernyő, Ctrl+F11: FPS
+F12: screenshot => F12: képmentés
+Insert / Delete: filter => Insert / Delete: szűrő
+Home / End: effect => Home / End: effekt
+Page Up / Down: effect strength => Page Up / Down: effekt erőssége
+Ctrl+Up / Down: volume => Ctrl+Fel / Le: hangerő
+L in the main menu: level select => L a főmenüben: pályaválasztás
+
+# Controller
+Controller => Kontroller
+Click (A), then press the button. Right click: one more button for the same action. => Kattints (A), majd nyomd meg a gombot. Jobb kattintás: még egy gomb ugyanarra.
+Menu (Esc) => Menü (Esc)
+Back => Vissza
+Walk: the d-pad or the left stick. Down: change furry. => Járás: a d-pad vagy a bal kar. Le: szőrmók váltása.
+Y in the main menu: level select => Y a főmenüben: pályaválasztás
+Dead zone => Holttér
+The part around the middle where the stick does nothing. => A közép körüli rész, ahol a kar még nem csinál semmit.
+
+# Game
+Game => Játék
+The original intro => Az eredeti intro
+The Kalisto intro with its films (INTRO.DAT) before the menu. Any key skips it. => A Kalisto intró a filmjeivel (INTRO.DAT) a menü előtt. Bármelyik billentyű átugorja.
+Level select => Pályaválasztás
+L (or Y) in the main menu: any level of the map. An addition. => L (vagy Y) a főmenüben: a térkép bármelyik pályája. Kiegészítés.
+Start by itself after (s) => Magától indul (mp)
+Seconds without any input. => Ennyi másodperc után, ha nem nyúlsz semmihez.
+Off => Ki
+Target FPS => Cél-FPS
+What the button below aims at. The game itself runs at 35 frames per second; more is headroom. => Ezt célozza meg a lenti gomb. A játék maga 35 képkocka/másodperccel fut; a több tartalék.
+Tune the settings to it => Beállítások hozzáigazítása
+Tries the filters and effects one after the other and keeps the finest that holds the target (about a minute). => Sorra kipróbálja a szűrőket és effekteket, és a legszebbet hagyja meg, ami tartja a célt (kb. egy perc).
+Original => Eredeti
+Switches every addition off: filters, effects, the wide playfield, FPS, the level select. => Minden kiegészítést kikapcsol: szűrők, effektek, széles játéktér, FPS, pályaválasztás.
+Reset all settings => Alapbeállítások
+Everything back to its default, the keys and buttons too. => Mindent alaphelyzetbe állít, a billentyűket és a gombokat is.
+Run benchmark => Benchmark indítása
+The first demo at full speed, with the display settings chosen here. => Az első demó teljes sebességgel, az itt beállított megjelenítéssel.
+Open screenshots folder => Képmentések mappája
+F12 in the game saves the picture there. => Játék közben az F12 ide menti a képet.
+Open the manual => Leírás megnyitása
+All the keys, the additions and how to switch them off (manual.html). => Minden billentyű, a javítások és a kikapcsolásuk (manual.html).
+
+# Language
+Language => Nyelv
+Language of the launcher and of the game. => A launcher és a játék nyelve.
+Add a language => Nyelv hozzáadása
+The Windows language is the first choice. Both text files are written to the lang folder, ready to translate. => Az első a Windows nyelve. Mindkét szövegfájl a lang mappába kerül, fordításra készen.
+Save the launcher's texts => A launcher szövegeinek kimentése
+All the texts of this window, for translating. => Ennek az ablaknak minden szövege, fordításhoz.
+Save the game's texts => A játék szövegeinek kimentése
+The menus, the level names and the messages of the game, for translating. => A játék menüi, pályanevei és üzenetei, fordításhoz.
+Load a translated file => Lefordított fájl betöltése
+Its name tells the language: de-launcher.txt, de-game.txt. => A neve mondja meg a nyelvet: de-launcher.txt, de-game.txt.
+
+# Game files
+Game files => Játékfájlok
+Import from a folder => Importálás mappából
+The folder of the DOS game (with DAT, DEC, KMD, PIC, SND, SPR in it). Nothing of the game is included; your files are only read. => A DOS-os játék mappája (benne DAT, DEC, KMD, PIC, SND, SPR). A játékból semmi nincs mellékelve; a fájljaidat csak olvassa.
+Import from a .zip => Importálás .zip-ből
+A .zip of the game's folder. => A játék mappája .zip-be csomagolva.
+
+# others
+Play => Indítás
+press a button => nyomj egy gombot
+press a key => nyomj billentyűt
+Press the controller button. Esc leaves it as it was. => Nyomd meg a kontroller gombját. Esc: marad a régi.
+Press the key. Esc leaves it as it was. => Nyomd le a billentyűt. Esc: marad a régi.
+Ready to play => Indítható
+The game's files are missing: import them from your own copy of the game => Hiányoznak a játék fájljai: importáld őket a saját példányodból
+The game's files are here, it can be played. => A játékfájlok megvannak, a játék indítható.
+The game's files are not here yet. Choose your own copy of Fury of the Furries (the folder of the DOS game, or a .zip of it). => A játék fájljai még nincsenek itt. Válaszd ki a saját Fury of the Furries példányodat (a DOS-os játék mappáját vagy egy .zip-et belőle).
+The game could not be started. => A játékot nem sikerült elindítani.
+The benchmark has not been run yet => A benchmark még nem futott
+Last benchmark => Utolsó benchmark
+Benchmark is running ... => Fut a benchmark ...
+Original settings: every addition is switched off => Eredeti beállítások: minden javítás kikapcsolva
+Set everything back to its default, the keys and controller buttons too? => Mindent alaphelyzetbe állítsak, a billentyűket és a kontrollergombokat is?
+No controller found (it can be connected at any time) => Nincs kontroller (bármikor csatlakoztatható)
+Connected => Csatlakoztatva
+System language => A rendszer nyelve
+Largest that fits => A legnagyobb, ami elfér
+Desktop resolution => Az asztal felbontása
+The game's files were imported => A játékfájlok importálva
+The folder of your Fury of the Furries (the DOS game) => A Fury of the Furries (DOS-os játék) mappája
+Not all of the game's files are there (DAT, DEC, KMD, PIC, SND and SPR are needed). => Nincs meg a játék minden fájlja (DAT, DEC, KMD, PIC, SND és SPR kell).
+No Fury of the Furries files were found in what you chose. => A kiválasztottban nem található Fury of the Furries fájl.
+The files could not be written. => A fájlokat nem sikerült kiírni.
+Measuring the settings ... => Beállítások mérése ...
+Set => Beállítva
+The target cannot be reached; the fastest is set => A cél nem érhető el, a leggyorsabb lett beállítva
+Language added; its files are in the lang folder => Nyelv hozzáadva, a fájljai a lang mappában vannak
+Choose ... => Válassz ...
+Add this language and switch to it => Nyelv hozzáadása és átváltás
+The texts were saved. => A szövegek elmentve.
+The file could not be saved. => A fájlt nem sikerült elmenteni.
+The translation was loaded. => A fordítás betöltve.
+This is not a translation. The name of the file has to start with the code of the language (de-launcher.txt, de-game.txt). => Ez nem fordítás. A fájl neve a nyelv kódjával kezdődjön (de-launcher.txt, de-game.txt).
+
+# Android, and the lists of the PC launcher
+Fury of the Furries (DOS, 1993) - native Android port => Fury of the Furries (DOS, 1993) - natív androidos port
+4:3 is the original. The wide playfields show more of the level, without stretching; the menus stay 4:3. => A 4:3 az eredeti. A széles játéktér többet mutat a pályából, torzítás nélkül; a menük 4:3-ak maradnak.
+4:3 (the original monitor) => 4:3 (az eredeti monitor)
+8:5 (square pixels) => 8:5 (négyzetes képpontok)
+Whole-number scale => Egész szorzó
+Fill the screen => Kitölti a képernyőt
+16:9 wide playfield => 16:9 széles játéktér
+21:9 wide playfield => 21:9 széles játéktér
+Touch controls => Érintős irányítás
+Move and resize the buttons => Gombok áthelyezése és átméretezése
+Settings menu => Beállítások menü
+Tap, then press the button. Hold your finger on it: one more button for the same action. => Koppints rá, majd nyomd meg a gombot. Ha rajta tartod az ujjad: még egy gomb ugyanarra.
+Nearest is the original look. => A Nearest az eredeti kinézet.
+How dark it is between the picture lines. => Milyen sötét a képsorok között.
+How much the curved CRT screen bends. => Mennyire hajlik az ívelt CRT képernyő.
+Frames per second in the corner. The game itself runs at 35. => Képkocka/másodperc a sarokban. A játék maga 35-tel fut.
+All of this can be changed during the game too: the small button at the top right. => Mindez játék közben is állítható: a jobb felső kis gombbal.
+Touch buttons => Érintős gombok
+Automatic: they disappear while a controller is used. Off: a tap shows only the menu button, for a moment. => Automatikus: kontroller használatakor eltűnnek. Ki: egy koppintás egy pillanatra csak a menü gombot mutatja.
+Automatic => Automatikus
+Always => Mindig
+Visibility of the buttons => A gombok láthatósága
+The benchmark was stopped before its end. => A benchmark a vége előtt leállt.
+Back to the game => Vissza a játékba
+Quit to the launcher => Kilépés a launcherbe
+Translate it: save the two lists, write the translations after the arrows, name the files after the language (de-launcher.txt, de-game.txt) and load them here. => Fordítás: mentsd ki a két listát, írd a fordítást a nyilak után, nevezd el a fájlokat a nyelv kódjával (de-launcher.txt, de-game.txt), és töltsd be őket itt.
+The phone's language is the first choice. Both text files are written, ready to translate. => Elöl a telefon nyelve. Mindkét szövegfájl elkészül, fordításra készen.
+Add this language and switch to it? => Hozzáadod ezt a nyelvet, és átállsz rá?
+Add => Hozzáadás
+Start by itself => Magától indul
+After this much time without any input. => Ennyi idő után, ha semmihez nem nyúlsz.
+Set everything back to its default, the places of the touch buttons and the controller buttons too? => Minden visszaáll alapra, az érintős gombok helye és a kontroller gombjai is. Mehet?
+Reset => Visszaállítás
+Reading the files ... => A fájlok olvasása ...
+Close => Bezárás
+OK => OK
+Cancel => Mégse
+Press the button on the controller. => Nyomd meg a gombot a kontrolleren.

@@ -56,6 +56,7 @@ public:
     }
     void stopMusic() { std::lock_guard<std::mutex> lk(mu); kmd.stop(); curSong.clear(); }
     std::atomic<float> musicGain{1.0f};
+    std::atomic<int> volume{100}, musicVolume{100};   // fury.ini volume= / music= (percent; Ctrl+Up / Ctrl+Down)
     const Sample* addSample(const std::vector<uint8_t>& d) {
         Sample s; if (!loadAiffMem(d, s)) return nullptr;
         std::lock_guard<std::mutex> lk(mu); extra.push_back(std::move(s)); return &extra.back();
@@ -105,12 +106,13 @@ private:
             a->tickAcc += 50.0 / a->outRate;          // 50 Hz zene-tick
             while (a->tickAcc >= 1.0) { a->tickAcc -= 1.0; a->kmd.tick(); }
             int16_t o2[2]; OPL3_GenerateResampled(&a->opl, o2);
-            if (a->enabled) mix += (int)(o2[0] * 2 * a->musicGain.load());
+            if (a->enabled) mix += (int)(o2[0] * 2 * a->musicGain.load() * a->musicVolume.load() / 100);
             for (auto& v : a->voices) if (v.s) {
                 size_t idx = (size_t)v.pos;
                 if (idx >= v.s->pcm.size()) { v.s = nullptr; continue; }
                 mix += v.s->pcm[idx]; v.pos += v.s->rate / a->outRate;
             }
+            mix = mix * a->volume.load() / 100;
             out[i] = (int16_t)std::max(-32767, std::min(32767, mix / 2));
             if (!a->enabled) out[i] = 0;
         }

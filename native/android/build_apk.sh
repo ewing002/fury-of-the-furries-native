@@ -1,8 +1,9 @@
 #!/bin/sh
 # Builds the APK without Gradle (offline), with the Android SDK build-tools:
-#   javac (SDL2 Java + SetupActivity/FuryActivity) -> d8 -> aapt2 (manifest, res) -> + dex, .so, [game files in assets/fury]
+#   javac (SDL2 Java + org/portui launcher + LauncherActivity/FuryActivity/PlayMenu) -> d8 -> aapt2 (manifest, res, the drawn icon)
+#   -> + dex, .so, the launcher's picture, languages and manual, [game files in assets/fury]
 #   -> zipalign -> apksigner (debug key).  Run build_native.sh first.
-#   NODATA=1: no game files in the APK (public build; the app asks for the game folder on first start)
+#   NODATA=1: no game files in the APK (public build; the launcher imports them from the player's own copy)
 #   GAME=<folder with the original game files> (only without NODATA)
 set -e
 cd "$(dirname "$0")"
@@ -14,6 +15,7 @@ GAME=${GAME:-"/d/ai/visszaforditasok/Fury of the Furries"}
 JDK=${JDK:-"/c/Program Files/Eclipse Adoptium/jdk-17.0.17.10-hotspot"}
 KS=${KS:-$HOME/.android/debug.keystore}
 OUT=${OUT:-"/d/ai/compiled/Fury of the Furries"}
+PY=${PY:-/c/Users/pmiha/AppData/Local/Python/pythoncore-3.14-64/python.exe}
 VER=$(grep 'FURY_VERSION ' ../src/version.hpp | cut -d'"' -f2)       # src/version.hpp is the single place for the version
 VC=$(grep FURY_VERSION_CODE ../src/version.hpp | awk '{print $3}')
 if [ -n "$NODATA" ]; then NAME=FuryOfTheFurries-$VER-nodata.apk; else NAME=FuryOfTheFurries.apk; fi
@@ -22,16 +24,20 @@ rm -rf $O; mkdir -p $O/classes $O/apk/assets/fury $O/apk/lib
 
 # Java
 find "$SDL2_SRC/android-project/app/src/main/java" app/src/main/java -name '*.java' | while read f; do cygpath -m "$f"; done > $O/sources.txt
-"$JDK/bin/javac" -nowarn -source 8 -target 8 -bootclasspath "$JAR" -classpath "$JAR;$(cygpath -m $BT/core-lambda-stubs.jar)" -d $O/classes @$O/sources.txt 2>&1 | grep -v "^warning\|^Note:\|warnings\?$" || true
-[ -f $O/classes/org/libsdl/app/SDLActivity.class ] && [ -f $O/classes/org/furyport/fury/FuryActivity.class ] && [ -f $O/classes/org/furyport/fury/SetupActivity.class ] || { echo "javac failed"; exit 1; }
+"$JDK/bin/javac" -encoding UTF-8 -nowarn -source 8 -target 8 -bootclasspath "$JAR" -classpath "$JAR;$(cygpath -m $BT/core-lambda-stubs.jar)" -d $O/classes @$O/sources.txt 2>&1 | grep -v "^warning\|^Note:\|warnings\?$" || true
+[ -f $O/classes/org/libsdl/app/SDLActivity.class ] && [ -f $O/classes/org/furyport/fury/FuryActivity.class ] && [ -f $O/classes/org/furyport/fury/LauncherActivity.class ] || { echo "javac failed"; exit 1; }
 "$JDK/bin/jar" cf $O/classes.jar -C $O/classes .
-JAVA_HOME="$JDK" cmd //c "$(cygpath -w $BT/d8.bat)" --release --min-api 21 --lib "$(cygpath -w $JAR)" --output "$(cygpath -w $O/apk)" "$(cygpath -w $O/classes.jar)"
+JAVA_HOME="$JDK" cmd //c "$(cygpath -w $BT/d8.bat)" --release --min-api 24 --lib "$(cygpath -w $JAR)" --output "$(cygpath -w $O/apk)" "$(cygpath -w $O/classes.jar)"
 
 # resources + manifest
 sed 's#<manifest #<manifest package="org.furyport.fury" #' app/src/main/AndroidManifest.xml > $O/AndroidManifest.xml
-"$BT/aapt2.exe" compile --dir app/src/main/res -o $O/res.zip
+# the icon: an own drawing (tools/make_art.py, from code), kept in art/
+[ -f ../art/launcher_logo.bmp ] || "$PY" -I ../tools/make_art.py
+cp -r app/src/main/res $O/res
+cp -r ../art/android/res/. $O/res/
+"$BT/aapt2.exe" compile --dir $O/res -o $O/res.zip
 "$BT/aapt2.exe" link -o $O/base.apk -I "$JAR" --manifest $O/AndroidManifest.xml \
-  --min-sdk-version 21 --target-sdk-version 35 --version-code $VC --version-name $VER $O/res.zip
+  --min-sdk-version 24 --target-sdk-version 35 --version-code $VC --version-name $VER $O/res.zip
 
 # game files (assets/fury + files.txt list; the program copies them to internal storage on first start)
 if [ -z "$NODATA" ]; then
@@ -43,11 +49,17 @@ if [ -z "$NODATA" ]; then
   cp "$GAME/INTRO.DAT" $O/apk/assets/fury/; echo "INTRO.DAT" >> $O/apk/assets/fury/files.txt
   echo "# $(date +%Y%m%d%H%M%S)" >> $O/apk/assets/fury/files.txt
 else
-  rm -rf $O/apk/assets
+  rm -rf $O/apk/assets/fury
 fi
+# the launcher's picture (own drawing), the languages, the text lists for translators and the manual
+mkdir -p $O/apk/assets/data $O/apk/assets/lang
+cp ../art/launcher_scene.bmp ../art/launcher_logo.bmp $O/apk/assets/data/
+cp -r ../lang/. $O/apk/assets/lang/
+cp ../docs/manual.html $O/apk/assets/
+"$PY" -I ../tools/lang_templates.py "$(cygpath -w $O/apk/assets)"
 cp -r app/jniLibs/* $O/apk/lib/
 cp $O/base.apk $O/unaligned.apk
-py -I -c "
+"$PY" -I -c "
 import zipfile, os, sys
 z = zipfile.ZipFile(sys.argv[1], 'a')
 root = sys.argv[2]
